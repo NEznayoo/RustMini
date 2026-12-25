@@ -1,3 +1,4 @@
+import { routes, onRoad, hitsCar } from '../client/routes.js'
 import { populate, learn, collect } from './research.js'
 import { tier, stations, names, restriction } from '../client/items.js'
 import { floorAt, blocked, base, inside } from '../client/structure.js'
@@ -20,7 +21,11 @@ export function prepare(w) {
         n.type = 'ore'
     w.plantsV3 = true
   }
+  const lines = routes(w.seed)
   const inForest = (b) =>
+    !onRoad(lines, b, 3.25) &&
+    !hitsCar(w.cars, b, 1) &&
+    !w.objects.some((o) => o.kind === 'cache' && distance(o, b) < 1.45) &&
     biome(b.x, b.z, b.y) === 'Лес' &&
     b.z > -22 * scale + 1 &&
     b.x < 24 * scale - 1
@@ -71,6 +76,7 @@ export function processStation(o) {
 }
 export function camp(w, io, online, phase) {
   prepare(w)
+  const lines = routes(w.seed)
   const view = ({ owner, ...o }, key) => ({ ...o, mine: owner === key })
   function snapshot(socket, key) {
     socket.emit('camp', {
@@ -187,6 +193,8 @@ export function camp(w, io, online, phase) {
             z = p.z - 1.8 * Math.cos(p.yaw),
             y = floorAt(w.parts, { x, z, y: p.y }, height(x, z, w.seed))
           if (
+            onRoad(lines, { x, z }, 3.4) ||
+            hitsCar(w.cars, { x, z }, 1) ||
             !allowed(w.parts, { x, z }, key) ||
             blocked(w.parts, { x, y, z }) ||
             y < 0.3 ||

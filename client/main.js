@@ -1,3 +1,5 @@
+import { gameKeyboard } from './keyboard.js'
+import { advance } from './cycle.js'
 import { tools } from './items.js'
 import { builder } from './building.js'
 import * as T from 'three'
@@ -56,7 +58,9 @@ let audio,
   nodes,
   seed,
   renderWorld,
+  cars,
   phase,
+  reference,
   peers = [],
   strikeAt = -1000,
   stepAt = 0,
@@ -86,11 +90,12 @@ function menu(active) {
   $('#hud').hidden = !active
   keys.clear()
 }
+const enter = gameKeyboard(controls, keys, notice)
 button.onclick = () => {
   if (!me) return location.reload()
   audio ??= new AudioContext()
   audio.resume()
-  controls.lock()
+  enter()
 }
 controls.addEventListener('lock', () => menu(true))
 controls.addEventListener('unlock', () => {
@@ -204,7 +209,7 @@ const build = builder(
   scene,
   cam,
   socket,
-  () => ({ me, bag, nodes, seed, peers, objects: ui.objects }),
+  () => ({ me, bag, nodes, seed, cars, peers, objects: ui.objects }),
   notice,
   controls,
 )
@@ -238,7 +243,8 @@ socket.on('disconnect', (reason) => {
   } else offline()
 })
 socket.on('init', (data) => {
-  ;({ p: me, bag, nodes, seed, phase } = data)
+  ;({ p: me, bag, nodes, seed, cars, phase } = data)
+  reference = phase
   configure(data.size, data.version)
   document
     .querySelector('main aside')
@@ -246,7 +252,7 @@ socket.on('init', (data) => {
       'beforeend',
       '<br>Сид ' + seed + ' · ' + data.size + ' м',
     )
-  renderWorld = island(scene, seed, nodes)
+  renderWorld = island(scene, seed, nodes, cars)
   select(0)
   button.disabled = false
   button.textContent = 'Войти на остров →'
@@ -264,7 +270,7 @@ socket.on('poses', (list) => {
 socket.on('correct', (p) =>
   Object.assign(me, { x: p.x, y: p.y, z: p.z, vy: 0 }),
 )
-socket.on('clock', (t) => (phase = t))
+socket.on('clock', (t) => (reference = t))
 socket.on('node', (n) => {
   nodes[n.id] = n
   scene.userData.refresh(n)
@@ -286,9 +292,11 @@ socket.on('reward', (r) => {
 })
 const clock = new T.Clock()
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.05, clock.getDelta())
+  const elapsed = clock.getDelta(),
+    dt = Math.min(0.05, elapsed)
   if (!me) return
-  phase = (phase + dt / day) % 1
+  reference = (reference + elapsed / day) % 1
+  phase = advance(phase, elapsed, reference)
   if (ui.active()) return
   const playing = controls.isLocked && !ui.active() && !bag.dead
   if (!playing) {
@@ -302,7 +310,7 @@ renderer.setAnimationLoop((now) => {
       cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ')
       $('#hud').dataset.started = '1'
     }
-    const walking = move(me, dt, keys, cam, nodes, seed, build.parts)
+    const walking = move(me, dt, keys, cam, nodes, seed, build.parts, cars)
     if (walking && now > stepAt) {
       sound(92, 0.09, 0.04)
       stepAt = now + (keys.has('ShiftLeft') ? 250 : 390)
@@ -391,7 +399,7 @@ renderer.setAnimationLoop((now) => {
     } else others.get(p.id).update(p, dt)
   }
   build.update(playing)
-  campUpdate(me, now)
+  campUpdate(playing ? me : cam.position, now)
   renderWorld(me, phase, cam)
   renderer.render(scene, cam)
 })

@@ -1,15 +1,18 @@
+import { hitsCar } from './routes.js'
 import { blocked, floorAt } from './structure.js'
 import * as T from 'three'
 import { part } from './island.js'
 import { height, scale } from '../server/worldGen.js'
 import { eye, radius } from '../server/combat.js'
-export function move(p, dt, keys, cam, nodes, seed, parts) {
+export function move(p, dt, keys, cam, nodes, seed, parts, cars = []) {
   const angle = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ')
   p.yaw = angle.y
   p.pitch = angle.x
   const ground = height(p.x, p.z, seed),
     water = ground < -1
-  p.low = !water && keys.has('KeyC')
+  p.low =
+    !water &&
+    (keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight'))
   const speed = water ? 2.7 : p.low ? 2 : keys.has('ShiftLeft') ? 7 : 4.2
   const v = new T.Vector3(
     Number(keys.has('KeyD')) - keys.has('KeyA'),
@@ -24,6 +27,7 @@ export function move(p, dt, keys, cam, nodes, seed, parts) {
     p[axis] += v[axis]
     if (
       Math.hypot(p.x, p.z) > 110 * scale ||
+      hitsCar(cars, p) ||
       blocked(parts, p) ||
       floorAt(parts, p, ground) > p.y + 0.6 ||
       nodes.some(

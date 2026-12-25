@@ -1,3 +1,4 @@
+import { routes, paintRoads } from './routes.js'
 const art = [
   '<path fill="#607587" d="M3 32 8 17 26 9 42 17 46 32 30 41 13 40Z"/><path fill="#c6dce8" d="M8 17 26 9 42 17 28 26 16 24Z"/><path fill="#92a9ba" d="M8 17 16 24 13 40 3 32Z"/>',
   '<g transform="rotate(-35 24 24)"><rect x="4" y="12" width="36" height="24" rx="6" fill="#b65c30"/><path stroke="#e18c46" stroke-width="4" d="M6 20h25M8 28h20"/><ellipse cx="37" cy="24" rx="7" ry="12" fill="#ffcd84"/><ellipse cx="37" cy="24" rx="3" ry="6" fill="#db854a"/></g>',
@@ -103,6 +104,11 @@ function map(seed, objects, p) {
             }[biome(x * scale, z * scale, h)]
       ctx.fillRect(x + 100, z + 100, 1, 1)
     }
+  ctx.save()
+  ctx.translate(100, 100)
+  ctx.scale(1 / scale, 1 / scale)
+  paintRoads(ctx, routes(seed), true)
+  ctx.restore()
   ctx.fillStyle = '#ff3947'
   ctx.fillRect(p.x / scale + 98, p.z / scale + 98, 4, 4)
   for (const [i, o] of objects.entries()) {
@@ -112,7 +118,7 @@ function map(seed, objects, p) {
     ctx.fill()
     ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'
-    ctx.fillText(i + 1, o.x / scale + 100, o.z + 103)
+    ctx.fillText(i + 1, o.x / scale + 100, o.z / scale + 103)
   }
 }
 export function panel(socket, controls, get, notice) {
@@ -270,14 +276,18 @@ export function panel(socket, controls, get, notice) {
           seed +
           ' · ' +
           Math.round(200 * scale) +
-          ' м</p><p>Красная точка — ты<br>Номера — твои спальники<br>Оранжевые метки — контейнеры</p></div></div>',
+          ' м</p><p>Красная точка — ты<br>Номера — твои спальники<br>Серые линии — дороги<br>Оранжевые метки — добыча у машин</p></div></div>',
       )
       map(seed, beds, p)
       const ctx = $('#map').getContext('2d')
       ctx.fillStyle = '#ff912d'
       for (const o of objects.values())
-        if (o.kind === 'cache' && !o.until)
-          ctx.fillRect(o.x / scale + 99, o.z / scale + 99, 2, 2)
+        if (o.kind === 'cache' && !o.until) {
+          ctx.fillStyle = '#302b28'
+          ctx.fillRect(o.x / scale + 97.7, o.z / scale + 97.7, 4.6, 4.6)
+          ctx.fillStyle = '#ffb434'
+          ctx.fillRect(o.x / scale + 98.5, o.z / scale + 98.5, 3, 3)
+        }
       return
     }
     const notes = {

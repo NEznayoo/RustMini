@@ -1,3 +1,4 @@
+import { hitsCar } from './client/routes.js'
 import { tools } from './client/items.js'
 import { building } from './server/building.js'
 import { blocked, floorAt } from './client/structure.js'
@@ -75,6 +76,7 @@ io.on('connection', (socket) => {
     size: world.size,
     version: world.version,
     nodes: world.nodes,
+    cars: world.cars,
     phase: phase(),
     p,
     bag,
@@ -93,6 +95,7 @@ io.on('connection', (socket) => {
     const now = Date.now(),
       ground = floorAt(world.parts, m, height(m.x, m.z, world.seed))
     if (
+      hitsCar(world.cars, m, 0.17) ||
       Math.hypot(m.x, m.z) > 111 * scale ||
       Math.hypot(m.x - p.x, m.z - p.z) >
         Math.min(3, 0.45 + 0.009 * (now - last)) ||

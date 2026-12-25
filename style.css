@@ -618,3 +618,21 @@ progress {
   max-width: 56%;
   background: none;
 }
+#keyMode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #dcf4ff;
+  font-size: 13px;
+  cursor: pointer;
+}
+#capture {
+  width: 17px;
+  height: 17px;
+  accent-color: #ff9346;
+  margin: 0;
+}
+main {
+  overflow: auto;
+}

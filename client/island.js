@@ -1,3 +1,6 @@
+import { roadScene } from './traffic.js'
+import { routes, onRoad, hitsCar } from './routes.js'
+import { daylight } from './cycle.js'
 import * as T from 'three'
 import { height, biome, random, scale } from '../server/worldGen.js'
 import { marker, visible } from '../server/combat.js'
@@ -19,7 +22,8 @@ const palette = {
   Пляж: 0xffdb91,
   Пустыня: 0xf0a15e,
 }
-export function island(scene, seed, nodes) {
+export function island(scene, seed, nodes, cars) {
+  const lines = routes(seed)
   const rnd = random(seed)
   const land = new T.PlaneGeometry(
     230 * scale,
@@ -48,6 +52,7 @@ export function island(scene, seed, nodes) {
       new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.66 }),
     ),
   )
+  roadScene(scene, land, seed, cars)
   const sea = part(scene, new T.PlaneGeometry(700, 700), 0x169faf)
   sea.rotation.x = -Math.PI / 2
   const waves = new T.Group()
@@ -121,7 +126,12 @@ export function island(scene, seed, nodes) {
     const x = (rnd() * 170 - 85) * scale,
       z = (rnd() * 170 - 85) * scale,
       y = height(x, z, seed)
-    if (biome(x, z, y) !== 'Лес') continue
+    if (
+      onRoad(lines, { x, z }, 3.05) ||
+      hitsCar(cars, { x, z }, 0.3) ||
+      biome(x, z, y) !== 'Лес'
+    )
+      continue
     for (let j = 0; j < 2; j++)
       put(
         null,
@@ -218,22 +228,50 @@ export function island(scene, seed, nodes) {
     return mesh
   })
   scene.remove(cross, dot)
+  const night = new T.Color(0x101931),
+    noon = new T.Color(0x7dd5ff),
+    dusk = new T.Color(0xff9967),
+    white = new T.Color(0xffffff)
+  const solar = new T.Color(0xffefd6),
+    sunset = new T.Color(0xff783b)
+  const moon = new T.Mesh(
+    new T.SphereGeometry(4.5, 20, 12),
+    new T.MeshBasicMaterial({ color: 0xc2dcff, fog: false, transparent: true }),
+  )
+  scene.add(moon)
+  sun.material.transparent = true
   return function update(p, time, cam) {
-    const a = (time - 0.25) * Math.PI * 2,
-      k = T.MathUtils.clamp(Math.sin(a) * 2 + 0.18, 0, 1)
-    sky.setHex(0x101931).lerp(new T.Color(0x7dd5ff), k)
-    scene.fog.color.copy(sky).lerp(new T.Color(0xffffff), k * 0.36)
-    ambient.intensity = 0.32 + k * 1.49
-    light.intensity = k * 2.7
+    const {
+      angle: a,
+      brightness: k,
+      warm,
+      stars: starOpacity,
+      direct,
+    } = daylight(time)
+    sky
+      .copy(night)
+      .lerp(noon, k)
+      .lerp(dusk, warm * 0.52)
+    scene.fog.color.copy(sky).lerp(white, k * 0.32)
+    ambient.intensity = 0.34 + 1.47 * k
+    light.intensity = 2.7 * direct
+    light.color.copy(solar).lerp(sunset, warm)
     light.position.set(Math.cos(a), Math.sin(a), 0.48)
+    moon.position
+      .copy(light.position)
+      .normalize()
+      .multiplyScalar(-160)
+      .add(cam.position)
+    moon.material.opacity = starOpacity
+    sun.material.opacity = Math.min(1, direct * 6)
     sun.position
       .copy(light.position)
       .normalize()
       .multiplyScalar(160)
       .add(cam.position)
     stars.position.copy(cam.position)
-    stars.material.opacity = 1 - k
-    waves.position.x = Math.sin(time * 650) * 1.8
+    stars.material.opacity = starOpacity
+    waves.position.x = Math.sin(time * Math.PI * 208) * 1.8
     for (const n of nodes) {
       const g = marks[n.id]
       g.visible =

@@ -86,7 +86,7 @@ export function building(w, io, online) {
           a.r > 3
         )
           return
-        const o = project(parts, p, kind, a.r, w.seed)
+        const o = project(parts, p, kind, a.r, w.seed, w.cars)
         if (
           !o ||
           distance(p, o) > 5.5 ||

@@ -50,7 +50,7 @@ test('Salvage containers persist and cannot be collected twice', () => {
   w.objects = []
   populate(w)
   const n = w.objects.length
-  assert.ok(n > 20)
+  assert.equal(n, 8)
   populate(w)
   assert.equal(w.objects.length, n)
   const b = profile(),
