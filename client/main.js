@@ -1,3 +1,4 @@
+import { builder } from './building.js'
 import * as T from 'three'
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js'
 import { island, part } from './island.js'
@@ -5,7 +6,7 @@ import { move, avatar } from './player.js'
 import { campScene } from './camp.js'
 import { names, builds } from './items.js'
 import { draw, panel } from './inventory.js'
-import { biome, height, day } from '../server/worldGen.js'
+import { biome, height, day, configure } from '../server/worldGen.js'
 import { target } from '../server/combat.js'
 const $ = (q) => document.querySelector(q),
   button = $('button')
@@ -38,6 +39,12 @@ part(tool, new T.DodecahedronGeometry(0.147), 0x8094ac, 0, 0.048, 0).scale.set(
   0.85,
   1,
 )
+const hammer = new T.Group()
+cam.add(hammer)
+part(hammer, new T.BoxGeometry(0.046, 0.45, 0.048), 0xb97a42)
+part(hammer, new T.BoxGeometry(0.24, 0.13, 0.14), 0x52667c, 0, 0.2)
+hammer.position.set(0.32, -0.27, -0.63)
+hammer.rotation.z = 0.31
 const torch = new T.PointLight(0xffe6c6, 1.8, 5)
 cam.add(torch)
 const keys = new Set(),
@@ -107,6 +114,8 @@ addEventListener('keydown', (e) => {
     return
   }
   if (!controls.isLocked || ui.active()) return
+  if (!e.repeat && build.key(e)) return
+  if (build.typing()) return
   if (e.code === 'KeyE' && !e.repeat) {
     socket.emit('move', me)
     ui.interact()
@@ -119,7 +128,19 @@ addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('wheel', (e) => {
   if (controls.isLocked) select(me.slot + Math.sign(e.deltaY))
 })
+addEventListener('contextmenu', (e) => {
+  if (controls.isLocked) e.preventDefault()
+})
 addEventListener('mousedown', (e) => {
+  if (
+    me &&
+    !bag.dead &&
+    controls.isLocked &&
+    !ui.active() &&
+    [0, 2].includes(e.button) &&
+    build.click(e.button === 2)
+  )
+    return
   if (
     !me ||
     !controls.isLocked ||
@@ -153,6 +174,13 @@ const key = localStorage.rustminiKey || newKey()
 localStorage.rustminiKey = key
 const socket = io({ auth: { key }, reconnection: false })
 const ui = panel(socket, controls, () => ({ me, bag, seed, peers }), notice)
+const build = builder(
+  scene,
+  cam,
+  socket,
+  () => ({ me, bag, nodes, seed, peers, objects: ui.objects }),
+  notice,
+)
 const campUpdate = campScene(scene, ui.objects)
 socket.on('bag', (b) => {
   bag = b
@@ -183,6 +211,13 @@ socket.on('disconnect', (reason) => {
 })
 socket.on('init', (data) => {
   ;({ p: me, bag, nodes, seed, phase } = data)
+  configure(data.size, data.version)
+  document
+    .querySelector('main aside')
+    .insertAdjacentHTML(
+      'beforeend',
+      '<br>Сид ' + seed + ' · ' + data.size + ' м',
+    )
   renderWorld = island(scene, seed, nodes)
   select(0)
   button.disabled = false
@@ -214,7 +249,11 @@ socket.on('reward', (r) => {
     (r.final ? 'Финал!  ' : r.precise ? 'Точно ×' + r.combo + '  ' : '') +
       '+' +
       r.amount +
-      (r.type === 'wood' ? ' древесины' : ' камня · +1 руда'),
+      (r.type === 'wood'
+        ? ' древесины'
+        : r.type === 'ore'
+          ? ' руды'
+          : ' камня'),
   )
 })
 const clock = new T.Clock()
@@ -235,7 +274,7 @@ renderer.setAnimationLoop((now) => {
       cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ')
       $('#hud').dataset.started = '1'
     }
-    const walking = move(me, dt, keys, cam, nodes, seed)
+    const walking = move(me, dt, keys, cam, nodes, seed, build.parts)
     if (walking && now > stepAt) {
       sound(92, 0.09, 0.04)
       stepAt = now + (keys.has('ShiftLeft') ? 250 : 390)
@@ -276,7 +315,11 @@ renderer.setAnimationLoop((now) => {
           ? 'Холод ' + bag.cold
           : 'Tab · Снаряжение')
     $('#target').textContent = hit
-      ? (hit.n.type === 'wood' ? 'Дерево' : 'Валун') +
+      ? (hit.n.type === 'wood'
+          ? 'Дерево'
+          : hit.n.type === 'ore'
+            ? 'Железная руда'
+            : 'Валун') +
         ' · ' +
         hit.n.hp +
         '/6 · ' +
@@ -290,7 +333,11 @@ renderer.setAnimationLoop((now) => {
       $('#target').textContent +=
         (hit ? '  /  ' : '') +
         'E · ' +
-        (near.kind === 'bush' ? 'Собрать куст' : names[near.kind])
+        (near.kind === 'bush'
+          ? near.crop === 'cloth'
+            ? 'Собрать волокно'
+            : 'Собрать ягоды'
+          : names[near.kind])
     const swing = Math.sin(Math.PI * Math.min(1, (now - strikeAt) / 360))
     tool.position.set(
       0.32 - 0.16 * swing,
@@ -299,6 +346,7 @@ renderer.setAnimationLoop((now) => {
     )
     tool.rotation.x = -swing
   }
+  hammer.visible = playing && bag.slots[me.slot]?.id === 'hammer'
   tool.visible = playing && bag.slots[me.slot]?.id === 'tool'
   for (const p of peers) {
     if (!others.has(p.id)) {
@@ -307,6 +355,7 @@ renderer.setAnimationLoop((now) => {
       a.update(p, dt, true)
     } else others.get(p.id).update(p, dt)
   }
+  build.update(playing)
   campUpdate(me, now)
   renderWorld(me, phase, cam)
   renderer.render(scene, cam)

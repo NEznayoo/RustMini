@@ -96,7 +96,7 @@ header span,
   padding: 10px 16px;
 }
 #online:before {
-  content: "● ";
+  content: '● ';
   color: #70edb1;
 }
 #compass,
@@ -294,7 +294,7 @@ strong {
 .resp button:enabled:hover {
   background: #39708a;
 }
-.side button:enabled[data-op="craft"] {
+.side button:enabled[data-op='craft'] {
   background: #24655f;
 }
 em {
@@ -399,4 +399,22 @@ progress {
 #panel:not([hidden]) ~ #toast {
   top: auto;
   bottom: 12px;
+}
+#construction {
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: pre-line;
+  background: #092638ee;
+  border: 1px solid #78e9c2;
+  padding: 10px 16px;
+  border-radius: 12px;
+  line-height: 1.55;
+  font-size: 14px;
+  text-align: center;
+  color: #acffe0;
+}
+#hud:has(#construction:not([hidden])) #target {
+  display: none;
 }

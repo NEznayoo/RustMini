@@ -158,3 +158,5 @@ vite.config.ts.timestamp-*
 
 world_save.json
 world_save.json.tmp
+world_*.json
+world_*.json.tmp

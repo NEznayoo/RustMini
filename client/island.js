@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { height, biome, random } from '../server/worldGen.js'
+import { height, biome, random, scale } from '../server/worldGen.js'
 import { marker, visible } from '../server/combat.js'
 const materials = new Map()
 export function plastic(color) {
@@ -21,7 +21,12 @@ const palette = {
 }
 export function island(scene, seed, nodes) {
   const rnd = random(seed)
-  const land = new T.PlaneGeometry(230, 230, 230, 230).rotateX(-Math.PI / 2)
+  const land = new T.PlaneGeometry(
+    230 * scale,
+    230 * scale,
+    Math.round(230 * scale),
+    Math.round(230 * scale),
+  ).rotateX(-Math.PI / 2)
   const pos = land.attributes.position,
     colors = []
   for (let i = 0; i < pos.count; i++) {
@@ -113,8 +118,8 @@ export function island(scene, seed, nodes) {
       1 + rnd() * 3,
     )
   for (let i = 0; i < 2400; i++) {
-    const x = rnd() * 170 - 85,
-      z = rnd() * 170 - 85,
+    const x = (rnd() * 170 - 85) * scale,
+      z = (rnd() * 170 - 85) * scale,
       y = height(x, z, seed)
     if (biome(x, z, y) !== 'Лес') continue
     for (let j = 0; j < 2; j++)
@@ -173,7 +178,7 @@ export function island(scene, seed, nodes) {
       put(
         n,
         'rock',
-        rnd() > 0.5 ? 0x8597ae : 0x9ca5c3,
+        n.type === 'ore' ? 0xd16f3c : rnd() > 0.5 ? 0x8597ae : 0x9ca5c3,
         x,
         y + 0.52,
         z,

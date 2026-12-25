@@ -1,8 +1,9 @@
+import { blocked, floorAt } from './structure.js'
 import * as T from 'three'
 import { part } from './island.js'
-import { height } from '../server/worldGen.js'
+import { height, scale } from '../server/worldGen.js'
 import { eye, radius } from '../server/combat.js'
-export function move(p, dt, keys, cam, nodes, seed) {
+export function move(p, dt, keys, cam, nodes, seed, parts) {
   const angle = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ')
   p.yaw = angle.y
   p.pitch = angle.x
@@ -22,14 +23,16 @@ export function move(p, dt, keys, cam, nodes, seed) {
     const old = p[axis]
     p[axis] += v[axis]
     if (
-      Math.hypot(p.x, p.z) > 110 ||
+      Math.hypot(p.x, p.z) > 110 * scale ||
+      blocked(parts, p) ||
+      floorAt(parts, p, ground) > p.y + 0.6 ||
       nodes.some(
         (n) => !n.until && Math.hypot(p.x - n.x, p.z - n.z) < radius(n) + 0.24,
       )
     )
       p[axis] = old
   }
-  const floor = Math.max(-1, height(p.x, p.z, seed))
+  const floor = Math.max(-1, floorAt(parts, p, height(p.x, p.z, seed)))
   if (p.y <= floor + 0.03 && keys.has('Space')) p.vy = water ? 2 : 5.7
   p.vy = (p.vy || 0) - 16 * dt
   p.y = Math.max(floor, p.y + p.vy * dt)

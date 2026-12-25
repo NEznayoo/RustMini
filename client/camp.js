@@ -13,7 +13,24 @@ export function campScene(scene, objects) {
       m.scale.set(w, h, d)
       return m
     }
-    if (o.kind === 'bush') {
+    if (o.crop === 'cloth') {
+      for (let i = 0; i < 7; i++) {
+        const a = (i * 6.28) / 7
+        const leaf = shape(
+          ball,
+          i % 2 ? 0x71d44d : 0x42a952,
+          0.17 * Math.cos(a),
+          0.38,
+          0.17 * Math.sin(a),
+          0.085,
+          0.46,
+          0.085,
+        )
+        leaf.rotation.z = -0.42 * Math.cos(a)
+        leaf.rotation.x = 0.42 * Math.sin(a)
+      }
+      shape(ball, 0xfff8d5, 0, 0.8, 0, 0.13, 0.14, 0.13)
+    } else if (o.kind === 'bush') {
       for (let i = 0; i < 5; i++) {
         const a = i * 1.257,
           x = Math.cos(a) * 0.23,
@@ -115,7 +132,7 @@ export function campScene(scene, objects) {
       if (!models.has(o.id) && d < 50) models.set(o.id, build(o))
       const g = models.get(o.id)
       if (!g) continue
-      g.visible = !o.until && d < 50
+      g.visible = !o.covered && !o.until && d < 50
       if (g.userData.flame) {
         const f = g.userData.flame
         f.visible = o.lit

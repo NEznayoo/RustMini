@@ -1,21 +1,50 @@
-import { random, height } from './worldGen.js'
+import { floorAt, blocked, base, inside } from '../client/structure.js'
+import { allowed } from './building.js'
+import { random, height, biome, scale } from './worldGen.js'
 import { add, consume, profile, craft, swap } from './storage.js'
 import { builds, distance, protection } from '../client/items.js'
 import { randomUUID } from 'node:crypto'
 
 export function prepare(w) {
+  w.parts ??= []
   w.objects ??= []
   for (const key of Object.keys(w.players))
     w.players[key] = profile(w.players[key])
-  if (w.bushes) return
+  if (!w.plantsV3) {
+    let index = 0
+    for (const n of w.nodes)
+      if (w.version !== 3 && n.type === 'stone' && ++index % 3 === 0)
+        n.type = 'ore'
+    w.plantsV3 = true
+  }
+  const inForest = (b) =>
+    biome(b.x, b.z, b.y) === 'Лес' &&
+    b.z > -22 * scale + 1 &&
+    b.x < 24 * scale - 1
+  if (w.bushes) {
+    w.bushes = w.bushes.filter(inForest)
+    w.bushes.forEach((b, i) => (b.crop ??= i % 2 ? 'berry' : 'cloth'))
+    return
+  }
   const rand = random(w.seed + 31)
   w.bushes = []
-  for (let i = 0; i < 270; i++) {
-    const x = [-1.6, -2.8, 1.3][i] ?? rand() * 168 - 84,
-      z = [54.6, 57.4, 58][i] ?? rand() * 168 - 84
+  for (let i = 0; i < 450 * scale ** 2; i++) {
+    const x = [-1.6, -2.8, 1.3][i] ?? (rand() * 168 - 84) * scale,
+      z = [54.6, 57.4, 58][i] ?? (rand() * 168 - 84) * scale
     const y = height(x, z, w.seed)
-    if (y > 0.7 && !w.nodes.some((n) => distance({ x, z }, n) < 1.5))
-      w.bushes.push({ id: 'b' + i, x, y, z, kind: 'bush', until: 0 })
+    if (
+      inForest({ x, y, z }) &&
+      !w.nodes.some((n) => distance({ x, z }, n) < 1.5)
+    )
+      w.bushes.push({
+        id: 'b' + i,
+        x,
+        y,
+        z,
+        kind: 'bush',
+        crop: i < 2 || i % 2 === 1 ? 'cloth' : 'berry',
+        until: 0,
+      })
   }
 }
 export function processStation(o) {
@@ -103,7 +132,13 @@ export function camp(w, io, online, phase) {
         }
         const x = o?.x ?? 0,
           z = o?.z ?? 56
-        Object.assign(p, { x, z, y: height(x, z, w.seed), low: false, slot: 0 })
+        Object.assign(p, {
+          x,
+          z,
+          y: o?.y ?? height(x, z, w.seed),
+          low: false,
+          slot: 0,
+        })
         Object.assign(b, { hp: 100, food: 80, water: 80, dead: false })
         socket.emit('spawn', p)
         sync(v)
@@ -117,22 +152,30 @@ export function camp(w, io, online, phase) {
         if (!craft(b, id)) return fail('Проверь материалы и свободное место')
       } else if (op === 'pick') {
         const plant = w.bushes.find((t) => t.id === id)
-        if (!plant || plant.until || distance(plant, p) > 2.8) return fail()
+        if (
+          !plant ||
+          plant.until ||
+          distance(plant, p) > 2.8 ||
+          w.parts.some((o) => base(o) && inside(o, plant))
+        )
+          return fail()
         const copy = structuredClone(slots)
-        if (!add(copy, 'cloth', 6) || !add(copy, 'berry', 3))
+        if (!add(copy, plant.crop, plant.crop === 'cloth' ? 6 : 3))
           return fail('Рюкзак полон')
         b.slots = copy
         plant.until = now + 65000
         io.emit('plant', plant)
-        socket.emit('message', '+6 ткани  ·  +3 ягоды')
+        socket.emit('message', plant.crop === 'cloth' ? '+6 ткани' : '+3 ягоды')
       } else if (op === 'use') {
         if (!Number.isInteger(i) || i < 0 || i >= 24 || !slots[i]) return
         const item = slots[i].id
         if (builds.includes(item)) {
           const x = p.x - 1.8 * Math.sin(p.yaw),
             z = p.z - 1.8 * Math.cos(p.yaw),
-            y = height(x, z, w.seed)
+            y = floorAt(w.parts, { x, z, y: p.y }, height(x, z, w.seed))
           if (
+            !allowed(w.parts, { x, z }, key) ||
+            blocked(w.parts, { x, y, z }) ||
             y < 0.3 ||
             Math.abs(p.y - y) > 1 ||
             [...w.nodes, ...w.objects].some((n) => distance(n, { x, z }) < 1.34)
@@ -213,7 +256,7 @@ export function camp(w, io, online, phase) {
         (o) => o.kind === 'fire' && o.lit && distance(o, p) < 4,
       )
       const cold =
-        (p.z < -22 ? 40 : 0) +
+        (p.z < -22 * scale ? 40 : 0) +
         (phase() < 0.25 || phase() > 0.75 ? 25 : 0) +
         (p.y < 0 ? 55 : 0)
       b.cold = cozy ? 0 : Math.max(0, cold - gear.warm)

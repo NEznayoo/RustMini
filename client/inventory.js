@@ -12,9 +12,12 @@ import {
   protection,
   distance,
 } from './items.js'
-import { height, biome } from '../server/worldGen.js'
+import { height, biome, scale } from '../server/worldGen.js'
 const $ = (q) => document.querySelector(q)
 const icons = {
+  plan: '📐',
+  hammer: '🔨',
+  hq: '💠',
   ore: '🪨',
   metal: '🔩',
   cloth: '🧶',
@@ -71,7 +74,7 @@ function map(seed, objects, p) {
     ctx = c.getContext('2d')
   for (let x = -100; x < 100; x++)
     for (let z = -100; z < 100; z++) {
-      const h = height(x, z, seed)
+      const h = height(x * scale, z * scale, seed)
       ctx.fillStyle =
         h < 0
           ? '#14516e'
@@ -80,19 +83,19 @@ function map(seed, objects, p) {
               Лес: '#479c79',
               Пляж: '#ebd693',
               Пустыня: '#e89258',
-            }[biome(x, z, h)]
+            }[biome(x * scale, z * scale, h)]
       ctx.fillRect(x + 100, z + 100, 1, 1)
     }
   ctx.fillStyle = '#ff3947'
-  ctx.fillRect(p.x + 98, p.z + 98, 4, 4)
+  ctx.fillRect(p.x / scale + 98, p.z / scale + 98, 4, 4)
   for (const [i, o] of objects.entries()) {
     ctx.fillStyle = '#102839'
     ctx.beginPath()
-    ctx.arc(o.x + 100, o.z + 100, 6, 0, 7)
+    ctx.arc(o.x / scale + 100, o.z / scale + 100, 6, 0, 7)
     ctx.fill()
     ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'
-    ctx.fillText(i + 1, o.x + 100, o.z + 103)
+    ctx.fillText(i + 1, o.x / scale + 100, o.z + 103)
   }
 }
 export function panel(socket, controls, get, notice) {
@@ -126,7 +129,10 @@ export function panel(socket, controls, get, notice) {
     const p = get().me
     return [...objects.values()]
       .filter(
-        (o) => !o.until && distance(p, o) < (o.kind === 'bush' ? 2.75 : 3.1),
+        (o) =>
+          !o.covered &&
+          !o.until &&
+          distance(p, o) < (o.kind === 'bush' ? 2.75 : 3.1),
       )
       .sort((a, b) => distance(a, p) - distance(b, p))[0]
   }
@@ -185,7 +191,11 @@ export function panel(socket, controls, get, notice) {
       $('#map').onclick = (e) => {
         const x = (e.offsetX * 200) / e.target.clientWidth - 100,
           z = (e.offsetY * 200) / e.target.clientHeight - 100
-        const o = beds.find((o) => distance(o, { x, z }) < 6 && !remaining(o))
+        const o = beds.find(
+          (o) =>
+            distance(o, { x: x * scale, z: z * scale }) < 6 * scale &&
+            !remaining(o),
+        )
         if (o) send('spawn', { id: o.id })
       }
       return
@@ -357,7 +367,9 @@ export function panel(socket, controls, get, notice) {
     objects.set(o.id, o)
     render()
   })
-  socket.on('plant', (o) => objects.set(o.id, o))
+  socket.on('plant', (o) =>
+    objects.set(o.id, { ...o, covered: objects.get(o.id)?.covered }),
+  )
   socket.on('remove', (id) => {
     objects.delete(id)
     if (mode === id) open()

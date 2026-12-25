@@ -1,10 +1,20 @@
+export let scale = 1
+let modern = false
+export function configure(size, version) {
+  scale = size / 200
+  modern = version === 3
+}
 export const day = 720000
 export function random(seed) {
   return () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 export function height(x, z, s) {
-  const k = s % 100,
+  x /= scale
+  z /= scale
+  const k = modern
+      ? ((Math.imul(s, 2654435761) >>> 0) / 4294967296) * 31
+      : s % 100,
     r = Math.hypot(x, z)
   const coast = 86 + 6 * Math.sin(x * 0.08 + k) + 4 * Math.cos(z * 0.13 - k)
   const hill =
@@ -14,9 +24,16 @@ export function height(x, z, s) {
   return Math.max(-6, Math.min((coast - r) * 0.18, hill))
 }
 export function biome(x, z, y) {
-  return y < 1.6 ? 'Пляж' : z < -22 ? 'Снег' : x > 24 ? 'Пустыня' : 'Лес'
+  return y < 1.6
+    ? 'Пляж'
+    : z < -22 * scale
+      ? 'Снег'
+      : x > 24 * scale
+        ? 'Пустыня'
+        : 'Лес'
 }
-export function generate(seed) {
+export function generate(seed, size = 200) {
+  configure(size, 3)
   const rnd = random(seed),
     nodes = []
   function add(x, z, type) {
@@ -25,9 +42,10 @@ export function generate(seed) {
   }
   add(0, 53.8, 'wood')
   add(2.2, 54.6, 'stone')
-  for (let i = 0; i < 460; i++) {
-    const x = rnd() * 180 - 90,
-      z = rnd() * 180 - 90,
+  add(-4, 53, 'ore')
+  for (let i = 0; i < 460 * scale ** 2; i++) {
+    const x = (rnd() * 180 - 90) * scale,
+      z = (rnd() * 180 - 90) * scale,
       y = height(x, z, seed)
     if (
       y < 0.45 ||
@@ -38,8 +56,12 @@ export function generate(seed) {
     add(
       x,
       z,
-      rnd() < (biome(x, z, y) === 'Лес' ? 0.72 : 0.36) ? 'wood' : 'stone',
+      rnd() < (biome(x, z, y) === 'Лес' ? 0.72 : 0.36)
+        ? 'wood'
+        : rnd() < 0.35
+          ? 'ore'
+          : 'stone',
     )
   }
-  return { seed, nodes, phase: 0.39, players: {} }
+  return { seed, size, version: 3, nodes, phase: 0.39, players: {} }
 }

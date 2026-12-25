@@ -1,4 +1,7 @@
 export const names = {
+  plan: 'План постройки',
+  hammer: 'Киянка',
+  hq: 'МВК',
   tool: 'Ударный камень',
   wood: 'Древесина',
   stone: 'Камень',
@@ -17,6 +20,9 @@ export const names = {
   bandage: 'Бинт',
 }
 export const recipes = {
+  plan: { wood: 2 },
+  hammer: { wood: 4 },
+  hq: { metal: 4 },
   fire: { wood: 8, stone: 3 },
   bed: { cloth: 12 },
   kiln: { stone: 14, wood: 8 },
@@ -30,7 +36,9 @@ names.armor = 'Бронежилет'
 export const wear = { cap: 24, coat: 25, armor: 25, pants: 26 }
 export const builds = ['fire', 'kiln', 'bed']
 export const max = (id) =>
-  wear[id] || id === 'tool' || builds.includes(id) ? 1 : 999
+  wear[id] || ['tool', 'plan', 'hammer'].includes(id) || builds.includes(id)
+    ? 1
+    : 999
 export function count(slots, id) {
   return slots.slice(0, 24).reduce((a, s) => a + (s?.id === id ? s.qty : 0), 0)
 }
