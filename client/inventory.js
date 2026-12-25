@@ -1,3 +1,4 @@
+import { cards, colors, titles, insideRoom, recycle } from './sites.js'
 import { routes, paintRoads } from './routes.js'
 const art = [
   '<path fill="#607587" d="M3 32 8 17 26 9 42 17 46 32 30 41 13 40Z"/><path fill="#c6dce8" d="M8 17 26 9 42 17 28 26 16 24Z"/><path fill="#92a9ba" d="M8 17 16 24 13 40 3 32Z"/>',
@@ -21,6 +22,16 @@ import {
 import { height, biome, scale } from '../server/worldGen.js'
 const $ = (q) => document.querySelector(q)
 const icons = {
+  green: '🟩',
+  blue: '🟦',
+  red: '🟥',
+  fuse: '🔋',
+  pills: '💊',
+  water: '💧',
+  gear: '⚙️',
+  wire: '🧵',
+  fuel: '⛽',
+  crude: '🛢️',
   scrap: '⚙️',
   cache: '📦',
   bench1: '🛠️',
@@ -162,6 +173,7 @@ export function panel(socket, controls, get, notice) {
     return [...objects.values()]
       .filter(
         (o) =>
+          (o.kind !== 'vault' || insideRoom(get().sites[o.level], p)) &&
           !o.covered &&
           !o.until &&
           Math.hypot(p.x - o.x, p.z - o.z, p.y - o.y) <
@@ -190,6 +202,7 @@ export function panel(socket, controls, get, notice) {
       selected,
       level,
       b.known,
+      get().sites,
       b.dead,
       mode === 'map' &&
         [...objects.values()].filter((o) => o.kind === 'cache' && !o.until)
@@ -276,10 +289,20 @@ export function panel(socket, controls, get, notice) {
           seed +
           ' · ' +
           Math.round(200 * scale) +
-          ' м</p><p>Красная точка — ты<br>Номера — твои спальники<br>Серые линии — дороги<br>Оранжевые метки — добыча у машин</p></div></div>',
+          ' м</p><p>Красная точка — ты<br>Номера — твои спальники<br>Серые линии — дороги<br>Оранжевые метки — добыча у машин<br>① АЗС · ② Сфера · ③ Гарнизон<br>Вход на склад с юга. Сначала ищи щит.</p></div></div>',
       )
       map(seed, beds, p)
       const ctx = $('#map').getContext('2d')
+      for (const site of get().sites) {
+        const x = site.x / scale + 100,
+          z = site.z / scale + 100
+        ctx.fillStyle = '#182328'
+        ctx.fillRect(x - 6, z - 6, 12, 12)
+        ctx.textAlign = 'center'
+        ctx.font = 'bold 11px sans-serif'
+        ctx.fillStyle = '#' + colors[site.level].toString(16).padStart(6, '0')
+        ctx.fillText(site.level + 1, x, z + 4)
+      }
       ctx.fillStyle = '#ff912d'
       for (const o of objects.values())
         if (o.kind === 'cache' && !o.until) {
@@ -411,17 +434,83 @@ export function panel(socket, controls, get, notice) {
             !!reason || count(b.slots, 'scrap') < price,
           )
         }
-      } else if (obj.kind === 'cache')
+      } else if (obj.loot) {
+        const grid = Array.from(
+          { length: Math.max(24, Math.ceil(obj.loot.length / 6) * 6) },
+          (_, i) => {
+            const t = obj.loot[i]
+            return (
+              '<div class="slot" ' +
+              (t
+                ? 'draggable="true" data-loot="' +
+                  i +
+                  '" title="' +
+                  names[t.id] +
+                  '">' +
+                  icon(t.id) +
+                  '<strong>' +
+                  (t.qty > 1 ? t.qty : '') +
+                  '</strong>'
+                : '>') +
+              '</div>'
+            )
+          },
+        ).join('')
+        side =
+          '<h3>Добыча</h3><div class="sub">' +
+          names[obj.kind] +
+          '</div><div class="grid loot">' +
+          grid +
+          '</div>' +
+          btn('take', 'Забрать всё') +
+          '<em>Клик — взять предмет · Перетащи в свободную ячейку</em>'
+      } else if (obj.kind === 'panel' || obj.kind === 'reader') {
+        const panel = obj.kind === 'panel',
+          site = get().sites[obj.level]
         side +=
-          '<p>12 скрапа · ' +
-          names[obj.sample] +
+          '<p>' +
+          titles[obj.level] +
+          '</p><p>' +
+          (panel
+            ? 'Вставь предохранитель. Питание работает 90 секунд.'
+            : 'Нужна карта «' +
+              names[cards[obj.level]] +
+              '». Щит находится слева от входа. Доступ на 60 секунд.') +
           '</p>' +
-          btn('take', 'Забрать содержимое')
-      else if (obj.kind === 'pack')
-        side +=
-          obj.loot.map((s) => names[s.id] + ' ×' + s.qty).join(' · ') +
-          btn('take', 'Забрать всё')
-      else if (obj.kind === 'bed')
+          btn(
+            panel ? 'power' : 'scan',
+            panel
+              ? 'Включить питание'
+              : site.open
+                ? 'Открыто'
+                : 'Применить карту',
+            '',
+            !panel && site.open,
+          )
+      } else if (obj.kind === 'recycler' || obj.kind === 'refinery') {
+        const oil = obj.kind === 'refinery'
+        side += oil
+          ? '<p>1 нефть + 1 древесина → 3 топлива</p>' +
+            btn('process', 'Перегнать нефть', 'data-item="crude"')
+          : '<p>Выбери предмет для разборки</p>' +
+            Object.entries(recycle)
+              .map(([id, out]) =>
+                btn(
+                  'process',
+                  icon(id) +
+                    '<div>' +
+                    names[id] +
+                    '<em>' +
+                    Object.entries(out)
+                      .map(([k, n]) => names[k] + ' ×' + n)
+                      .join(' · ') +
+                    '</em></div>',
+                  'data-item="' + id + '"',
+                  !count(b.slots, id),
+                ),
+              )
+              .join('')
+      } else if (obj.kind === 'bed')
         side += obj.mine
           ? '<p>Твой спальник · восстановление 300 с</p>' +
             peers
@@ -442,6 +531,7 @@ export function panel(socket, controls, get, notice) {
           (obj.burn + 12 * obj.fuel) +
           ' с</p>' +
           btn('fuel', '+ Древесина') +
+          btn('oil', '+ Топливо · 48 с') +
           btn('input', '+ ' + (kiln ? 'Руда' : 'Ягоды') + ' · ' + obj.input) +
           btn('toggle', obj.lit ? 'Погасить' : 'Разжечь') +
           '<progress max="6" value="' +
@@ -456,7 +546,7 @@ export function panel(socket, controls, get, notice) {
             '',
             !obj.output,
           )
-      side += btn('items', 'К инвентарю')
+      if (!obj.loot) side += btn('items', 'К инвентарю')
     }
     const use =
       s &&
@@ -466,7 +556,7 @@ export function panel(socket, controls, get, notice) {
           ? selected >= 24
             ? 'Снять'
             : 'Надеть'
-          : ['meal', 'berry', 'bandage', 'med'].includes(s.id)
+          : ['meal', 'berry', 'bandage', 'med', 'water', 'pills'].includes(s.id)
             ? 'Использовать'
             : '')
     const chosen = s || b.slots[p.slot]
@@ -491,14 +581,22 @@ export function panel(socket, controls, get, notice) {
         '<em>Перетащи для переноса<br>ПКМ — разделить стопку<br>Shift + клик — быстрый перенос<br>Shift + перенос — половина</em>'
     }
     const gear = b.slots.slice(24).map((v) => v?.id)
-    const doll =
-      '<svg class="doll" viewBox="0 0 160 228"><ellipse cx="80" cy="213" rx="60" ry="9" fill="#071c27"/><g stroke-linecap="round" fill="none" stroke-width="26"><path d="M61 133 55 201 M99 133 105 201" stroke="' +
-      (gear[2] ? '#32ac98' : '#344e68') +
-      '"/><path d="M45 87 27 143 M115 87 133 143" stroke="#f8aa68"/></g><rect x="41" y="69" width="78" height="84" rx="25" fill="' +
-      (gear[1] === 'armor' ? '#71869b' : gear[1] ? '#218c84' : '#ff8845') +
-      '"/><rect x="48" y="16" width="64" height="60" rx="27" fill="#ffbf83"/><rect x="48" y="36" width="64" height="22" rx="10" fill="#102c40"/><path d="M58 42h19l-7 9H55Z" fill="#50889c"/><path d="M45 135h70" stroke="#173548" stroke-width="12"/><rect x="71" y="128" width="18" height="14" rx="3" fill="#f2bc64"/>' +
-      (gear[0] ? '<path d="M43 32Q46 1 80 1T117 32Z" fill="#47cbac"/>' : '') +
-      '</svg>'
+    const coat =
+      gear[1] === 'armor' ? '#687784' : gear[1] ? '#547859' : '#ac6238'
+    const doll = `<svg class="doll" viewBox="0 0 174 420">
+    <defs><linearGradient id="fabric"><stop stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#786958" stop-opacity=".12"/><stop offset="1" stop-opacity=".45"/></linearGradient></defs>
+    <ellipse cx="87" cy="405" rx="76" ry="8" fill="#121310" opacity=".6"/>
+    <g fill="${gear[2] ? '#647654' : '#45505b'}"><path id="legs" d="M47 196H127L130 241 123 295 133 375H99L89 295 86 249 77 295 72 375H38L49 293 41 246Z"/><use href="#legs" fill="url(#fabric)"/></g>
+    <path d="M39 373H73L70 398 23 402 22 392ZM98 373H133L153 392V402L100 398Z" fill="#272920"/>
+    <path fill="#cb9367" d="M72 54H102V90H72ZM20 163L35 165 23 217 16 237 6 233 5 215ZM154 163L139 165 151 217 158 237 168 233 169 215Z"/>
+    <path id="jacket" fill="${coat}" d="M71 69L87 82 103 69 137 83 145 121 159 181 137 189 117 126 124 200 48 200 56 126 37 189 15 181 30 121 37 83Z"/>
+    <use href="#jacket" fill="url(#fabric)"/>
+    <path fill="none" stroke="#262c28" stroke-width="9" d="M49 85L118 178M123 85L61 173M45 199H128"/>
+    <path fill="#353d37" d="M55 124H117V160H55Z"/><path fill="#bc975f" d="M78 192H96V206H78Z"/>
+    <path fill="#ca9167" d="M62 24L70 11H104L112 24 107 52 95 66H79L67 52Z"/>
+    <path fill="${gear[0] ? '#788268' : '#392f29'}" d="M59 34V19L73 4H101L115 19V34Z"/>
+    <rect x="61" y="31" width="52" height="15" rx="6" fill="#172630"/><path d="M65 34H89L78 41H66Z" fill="#648998"/>
+    <path fill="#373c39" d="M69 51L85 45 105 51 98 65H76Z"/></svg>`
     show(
       '<div class="loadout"><div class="suit"><h3>Персонаж</h3>' +
         doll +
@@ -528,6 +626,15 @@ export function panel(socket, controls, get, notice) {
   }
   const index = (e) => Number(e.target.closest('[data-i]')?.dataset.i)
   ui.ondragstart = (e) => {
+    const entry = e.target.closest('[data-loot]')
+    if (entry) {
+      drag = {
+        index: Number(entry.dataset.loot),
+        item: objects.get(mode).loot[entry.dataset.loot].id,
+      }
+      e.dataTransfer.setData('text/plain', 'loot')
+      return
+    }
     const i = index(e)
     if (!get().bag.slots[i]) return e.preventDefault()
     drag = { i, half: e.shiftKey }
@@ -536,6 +643,12 @@ export function panel(socket, controls, get, notice) {
   ui.ondragover = (e) => e.preventDefault()
   ui.ondrop = (e) => {
     e.preventDefault()
+    if (drag?.item) {
+      if (Number.isInteger(index(e)))
+        send('take', { id: mode, ...drag, to: index(e) })
+      drag = null
+      return
+    }
     if (drag && Number.isInteger(index(e)))
       send('move', { ...drag, half: drag.half || e.shiftKey, to: index(e) })
     drag = null
@@ -550,6 +663,15 @@ export function panel(socket, controls, get, notice) {
       send('move', { i: index(e), to: 'split', half: true })
   }
   ui.onclick = (e) => {
+    const entry = e.target.closest('[data-loot]')
+    if (entry) {
+      const at = Number(entry.dataset.loot)
+      return send('take', {
+        id: mode,
+        index: at,
+        item: objects.get(mode).loot[at].id,
+      })
+    }
     const i = index(e),
       d = e.target.closest('button')?.dataset
     if (Number.isInteger(i)) {
@@ -578,7 +700,12 @@ export function panel(socket, controls, get, notice) {
       !confirm('Оставить вещи в рюкзаке на земле и выбрать точку возрождения?')
     )
       return
-    send(op, { id: d.id || objId(), friend: d.friend, i: selected })
+    send(op, {
+      id: d.id || objId(),
+      friend: d.friend,
+      item: d.item,
+      i: selected,
+    })
   }
   function objId() {
     return objects.has(mode) ? mode : undefined

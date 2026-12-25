@@ -636,3 +636,169 @@ progress {
 main {
   overflow: auto;
 }
+/* Field inventory */
+#panel:has(.loadout) {
+  background: linear-gradient(90deg, #121711bf, #161c16a8, #111610b8);
+  backdrop-filter: blur(4px) saturate(0.62);
+  padding: 3vh 4vw;
+}
+#panel article.deck:has(.loadout) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  max-width: 1460px;
+}
+#panel .deck:has(.loadout) .tabs {
+  border: none;
+  margin: 0 auto;
+  width: fit-content;
+  padding: 0;
+  gap: 4px;
+}
+#panel .deck:has(.loadout) .tabs button,
+#panel .loadout button {
+  border-radius: 1px;
+  color: #edeee5;
+  background: #3c443ec9;
+  font-size: 13px;
+  font-weight: 650;
+}
+#panel .deck:has(.loadout) .tabs .current,
+#panel .loadout button:hover:enabled {
+  background: #828f4c;
+  color: white;
+}
+#panel .deck:has(.loadout) .tabs span {
+  margin: 0 12px;
+  color: #efd59d;
+}
+#panel .loadout {
+  height: 83vh;
+  min-height: 475px;
+  display: grid;
+  grid-template-columns: 24fr 34fr 34fr;
+  gap: 2.4vw;
+  align-items: end;
+  line-height: 1.2;
+}
+#panel .loadout h3 {
+  margin: 8px 0 5px;
+  color: white;
+  font-size: clamp(11px, 1vw, 16px);
+  text-shadow: 0 1px 5px #111;
+  letter-spacing: 1px;
+}
+#panel .loadout .grid {
+  gap: 3px;
+}
+#panel .loadout .slot {
+  border: 0;
+  border-radius: 1px;
+  background: #a4a79a38;
+  box-shadow: inset 0 0 1px #fff3;
+  transform: none;
+  color: white;
+}
+#panel .loadout .slot:hover {
+  background: #b4b9a662;
+}
+#panel .loadout .slot.active {
+  background: #477994c9;
+  outline: 1px solid #93d4f5;
+}
+#panel .loadout .slot strong {
+  font-size: 12px;
+}
+#panel .loadout .side {
+  align-self: center;
+  max-height: 73vh;
+  margin-top: 8vh;
+  min-height: 47vh;
+  padding: 0;
+  background: none;
+  overflow: auto;
+  scrollbar-color: #969e7a transparent;
+}
+#panel .loadout .side p,
+#panel .loadout em {
+  color: #e4e6d9;
+  font-size: 12px;
+}
+#panel .loadout .side button {
+  margin: 5px 0 0 !important;
+  justify-content: center;
+}
+#panel .loadout .side button[data-op='take'] {
+  background: #717f47;
+}
+#panel .loadout .sub {
+  padding: 5px 8px;
+  background: #33372cba;
+  color: #dadfce;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+#panel .loadout .doll {
+  display: block;
+  height: clamp(255px, 53vh, 560px);
+  max-width: 100%;
+  margin-bottom: 5px;
+  background: none;
+  filter: drop-shadow(3px 4px 10px #0005);
+}
+#panel .loadout .suit .grid {
+  width: 100%;
+  max-width: none;
+  grid-template-columns: repeat(3, 1fr);
+}
+#panel .loadout .suit .slot {
+  aspect-ratio: 1.45;
+}
+#panel .loadout .suit em {
+  min-height: 44px;
+  text-align: center;
+}
+#panel .loadout .desc {
+  min-height: 45px;
+}
+#panel .loadout .danger {
+  position: absolute;
+  left: 4vw;
+  top: 3vh;
+  background: transparent;
+  color: #d4cbba;
+  max-width: 18vw;
+  font-size: 11px;
+}
+#panel .loadout .loot .slot {
+  min-height: 0;
+}
+#panel .loadout .detail {
+  background: transparent;
+}
+@media (max-width: 850px) {
+  #panel .loadout {
+    grid-template-columns: 1fr 1.5fr;
+    min-height: 0;
+    height: auto;
+  }
+  #panel .loadout .side {
+    margin-top: 0;
+    min-height: 0;
+    grid-column: 1/-1;
+  }
+  #panel .loadout .danger {
+    position: static;
+    max-width: none;
+  }
+  #panel .loadout .doll {
+    height: 32vh;
+  }
+  #panel .loadout .slot {
+    font-size: 10px;
+  }
+  #panel .loadout .pic {
+    font-size: 18px;
+  }
+}

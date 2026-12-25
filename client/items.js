@@ -126,3 +126,22 @@ export function restriction(b, id, level) {
   if (required(id) > level) return 'Нужен верстак ' + required(id)
   return ''
 }
+Object.assign(names, {
+  green: 'Зелёная карта',
+  blue: 'Синяя карта',
+  red: 'Красная карта',
+  fuse: 'Предохранитель',
+  pills: 'Антирад',
+  water: 'Вода',
+  crude: 'Нефть',
+  fuel: 'Топливо',
+  gear: 'Шестерня',
+  wire: 'Кабель',
+  vault: 'Склад',
+  supply: 'Снабжение',
+  panel: 'Электрощит',
+  reader: 'Картридер',
+  recycler: 'Переработчик',
+  refinery: 'Нефтеперегонка',
+  barrel: 'Нефтяная бочка',
+})

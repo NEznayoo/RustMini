@@ -1,50 +1,120 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { height, scale } from '../server/worldGen.js'
-import { routes, paintRoads } from './routes.js'
+import { routes } from './routes.js'
 
 export function roadScene(scene, land, seed, cars) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 2048
-  const ctx = canvas.getContext('2d')
-  ctx.translate(1024, 1024)
-  const factor = 2048 / (230 * scale)
-  ctx.scale(factor, factor)
-  paintRoads(ctx, routes(seed))
-  for (const car of cars) {
-    ctx.save()
-    ctx.translate(car.x, car.z)
-    ctx.rotate(-car.a)
-    ctx.fillStyle = '#66513d'
-    ctx.beginPath()
-    ctx.roundRect(-2.01, -0.86, 4.02, 1.8, 0.46)
-    ctx.fill()
-    ctx.fillStyle = '#453b38'
-    for (const x of [-1.29, 1.29])
-      for (const z of [-0.84, 0.84]) {
-        ctx.beginPath()
-        ctx.ellipse(x, z, 0.44, 0.22, 0, 0, Math.PI * 2)
-        ctx.fill()
-      }
-    ctx.restore()
+  // Interpolate the actual triangles of the ground, including the shoreline.
+  const extent = 230 * scale,
+    n = Math.round(extent),
+    pos = land.attributes.position
+  function ground(x, z) {
+    const u = (x / extent + 0.5) * n,
+      v = (z / extent + 0.5) * n
+    const ix = Math.floor(u),
+      iz = Math.floor(v),
+      a = u - ix,
+      b = v - iz,
+      i = iz * (n + 1) + ix
+    const y = (k) => pos.getY(i + k)
+    return a + b <= 1
+      ? y(0) * (1 - a - b) + y(1) * a + y(n + 1) * b
+      : y(n + 2) * (a + b - 1) + y(1) * (1 - b) + y(n + 1) * (1 - a)
   }
-  const asphalt = new T.CanvasTexture(canvas)
-  asphalt.colorSpace = T.SRGBColorSpace
-  asphalt.anisotropy = 4
-  const road = new T.Mesh(
-    land,
-    new T.MeshStandardMaterial({
-      map: asphalt,
-      alphaTest: 0.3,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      roughness: 0.89,
-    }),
-  )
-  scene.add(road)
+  const asphalt = new T.MeshStandardMaterial({
+    roughness: 0.97,
+    side: T.DoubleSide,
+  })
+  asphalt.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec2 roadUV;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nroadUV=uv;',
+      )
+    shader.fragmentShader =
+      'varying vec2 roadUV;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      vec2 p=roadUV;
+      float w=abs(p.x);
+      float aa=max(.002,fwidth(p.x));
+      vec2 cell=floor(p*32.);
+      vec3 h=fract(vec3(cell.xyx)*.1031);h+=dot(h,h.yzx+33.33);float grain=fract((h.x+h.y)*h.z);
+      vec3 tar=vec3(.085,.102,.119)+(grain-.5)*.052*(1.-smoothstep(.02,.13,fwidth(p.y)));
+      float border=smoothstep(2.28-aa,2.28+aa,w);
+      vec3 surface=mix(tar,vec3(.32,.253,.171)*(grain*.23+.88),border);
+      float lines=1.-smoothstep(.048-aa,.048+aa,abs(w-2.06));
+      float dash=1.-smoothstep(.084-aa,.084+aa,w);
+      float gap=max(.002,fwidth(p.y));
+      dash*=1.-smoothstep(1.-gap,1.+gap,abs(mod(p.y,4.4)-2.2));
+      surface=mix(surface,vec3(.75,.77,.71),lines*.85);
+      diffuseColor.rgb=mix(surface,vec3(1.,.61,.10),dash);
+    `,
+      )
+  }
+  routes(seed).forEach((line, idx) => {
+    const points = [],
+      uv = [],
+      faces = []
+    let dist = 0,
+      row = 0
+    const cols = 16
+    function normal(i) {
+      const a = line[i === 0 && !idx ? line.length - 2 : Math.max(0, i - 1)],
+        b =
+          line[
+            i === line.length - 1 && !idx ? 1 : Math.min(line.length - 1, i + 1)
+          ]
+      const len = Math.hypot(a.x - b.x, a.z - b.z)
+      return [(a.z - b.z) / len, (b.x - a.x) / len]
+    }
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1],
+        b = line[i],
+        dx = b.x - a.x,
+        dz = b.z - a.z,
+        len = Math.hypot(dx, dz),
+        steps = Math.ceil(len / 0.34)
+      const l = normal(i - 1),
+        r = normal(i)
+      for (let j = i === 1 ? 0 : 1; j <= steps; j++) {
+        const f = j / steps
+        for (let c = 0; c <= cols; c++) {
+          const across = 5.6 * (c / cols - 0.5),
+            x = a.x + dx * f + across * (l[0] * (1 - f) + r[0] * f),
+            z = a.z + dz * f + across * (l[1] * (1 - f) + r[1] * f)
+          points.push(x, ground(x, z) + 0.043 + idx * 0.018, z)
+          uv.push(across, dist + len * f)
+          const k = row * (cols + 1) + c
+          if (row && c)
+            faces.push(k - cols - 2, k - 1, k, k - cols - 2, k, k - cols - 1)
+        }
+        row++
+      }
+      dist += len
+    }
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geo.setIndex(faces)
+    geo.computeVertexNormals()
+    scene.add(new T.Mesh(geo, asphalt))
+  })
   cars.forEach((car, i) => {
     const parts = []
+    const shade = new T.Mesh(
+      new T.PlaneGeometry(4.1, 1.96).rotateX(-Math.PI / 2),
+      new T.MeshBasicMaterial({
+        color: 0x101a24,
+        transparent: true,
+        opacity: 0.35,
+      }),
+    )
+    shade.rotation.y = car.a
+    shade.position.set(car.x, car.y + 0.03, car.z)
+    scene.add(shade)
     function shape(geo, color, x, y, z) {
       const rgb = new T.Color(color)
       const tint = new T.BufferAttribute(
@@ -111,6 +181,7 @@ export function roadScene(scene, land, seed, cars) {
       Math.atan(slope(cs, -sn)),
       'YXZ',
     )
+    shade.rotation.copy(mesh.rotation)
     scene.add(mesh)
   })
 }

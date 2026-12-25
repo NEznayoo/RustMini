@@ -1,3 +1,4 @@
+import { reserved } from './sites.js'
 import { routes, onRoad, hitsCar } from './routes.js'
 import { height } from '../server/worldGen.js'
 import { distance } from './items.js'
@@ -67,7 +68,7 @@ export function cupboard(parts, p) {
     .filter((o) => o.kind === 'tc' && distance(o, p) <= 12)
     .sort((a, b) => distance(a, p) - distance(b, p))[0]
 }
-export function project(parts, p, kind, rotation, seed, cars = []) {
+export function project(parts, p, kind, rotation, seed, cars = [], sites = []) {
   const t = Math.max(
     0.65,
     Math.min(3.9, 1.56 / Math.max(0.1, -Math.tan(p.pitch))),
@@ -84,7 +85,12 @@ export function project(parts, p, kind, rotation, seed, cars = []) {
   }
   const bases = parts.filter(base)
   if (base(o)) {
-    if (onRoad(routes(seed), o, 4.85) || hitsCar(cars, o, 2.15)) return null
+    if (
+      reserved(sites, o) ||
+      onRoad(routes(seed), o, 4.85) ||
+      hitsCar(cars, o, 2.15)
+    )
+      return null
     const neighbor = bases.find((s) => Math.abs(distance(s, o) - 3) < 0.01)
     if (neighbor) o.y = neighbor.y
     if (bases.some((s) => distance(s, o) < 2.9)) return null

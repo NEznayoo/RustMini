@@ -32,7 +32,10 @@ test('Sparse sites have distinct cars, clear roads, correct node IDs and one cac
       w.cars.length,
       Math.round((6 * size) / 200) + Math.round((2 * size) / 200),
     )
-    assert.equal(w.objects.length, w.cars.length)
+    assert.equal(
+      w.objects.filter((o) => o.kind === 'cache').length,
+      w.cars.length,
+    )
     assert.equal(new Set(w.cars.map((c) => c.model)).size, 3)
     for (const [i, c] of w.cars.entries()) {
       const o = w.objects[i]

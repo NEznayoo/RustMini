@@ -1,3 +1,7 @@
+import { monuments } from './monuments.js'
+import { titles } from './sites.js'
+let sites = [],
+  updateSites
 import { gameKeyboard } from './keyboard.js'
 import { advance } from './cycle.js'
 import { tools } from './items.js'
@@ -181,7 +185,7 @@ addEventListener('mousedown', (e) => {
   if (!tools.includes(item)) {
     if (
       builds.includes(item) ||
-      ['berry', 'meal', 'bandage', 'med'].includes(item)
+      ['berry', 'meal', 'bandage', 'med', 'water', 'pills'].includes(item)
     ) {
       socket.emit('move', me)
       socket.emit('action', { op: 'use', i: me.slot })
@@ -204,12 +208,17 @@ function newKey() {
 const key = localStorage.rustminiKey || newKey()
 localStorage.rustminiKey = key
 const socket = io({ auth: { key }, reconnection: false })
-const ui = panel(socket, controls, () => ({ me, bag, seed, peers }), notice)
+const ui = panel(
+  socket,
+  controls,
+  () => ({ me, bag, seed, peers, sites }),
+  notice,
+)
 const build = builder(
   scene,
   cam,
   socket,
-  () => ({ me, bag, nodes, seed, cars, peers, objects: ui.objects }),
+  () => ({ me, bag, nodes, seed, cars, sites, peers, objects: ui.objects }),
   notice,
   controls,
 )
@@ -252,6 +261,8 @@ socket.on('init', (data) => {
       'beforeend',
       '<br>Сид ' + seed + ' · ' + data.size + ' м',
     )
+  sites = data.sites
+  updateSites = monuments(scene, sites, seed)
   renderWorld = island(scene, seed, nodes, cars)
   select(0)
   button.disabled = false
@@ -270,6 +281,11 @@ socket.on('poses', (list) => {
 socket.on('correct', (p) =>
   Object.assign(me, { x: p.x, y: p.y, z: p.z, vy: 0 }),
 )
+socket.on('sites', (next) => {
+  sites = next
+  updateSites(sites)
+  ui.render()
+})
 socket.on('clock', (t) => (reference = t))
 socket.on('node', (n) => {
   nodes[n.id] = n
@@ -310,7 +326,17 @@ renderer.setAnimationLoop((now) => {
       cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ')
       $('#hud').dataset.started = '1'
     }
-    const walking = move(me, dt, keys, cam, nodes, seed, build.parts, cars)
+    const walking = move(
+      me,
+      dt,
+      keys,
+      cam,
+      nodes,
+      seed,
+      build.parts,
+      cars,
+      sites,
+    )
     if (walking && now > stepAt) {
       sound(92, 0.09, 0.04)
       stepAt = now + (keys.has('ShiftLeft') ? 250 : 390)
@@ -350,6 +376,13 @@ renderer.setAnimationLoop((now) => {
         : bag.cold
           ? 'Холод ' + bag.cold
           : 'Tab · Снаряжение')
+    if (bag.zone >= 0 || bag.radiation > 0)
+      $('#stats').innerHTML +=
+        '<br><span style="color:#ffdc79">' +
+        (titles[bag.zone] || 'Вне зоны') +
+        ' · ☢ ' +
+        Math.ceil(bag.radiation || 0) +
+        '</span>'
     $('#target').textContent = hit
       ? (hit.n.type === 'wood'
           ? 'Дерево'

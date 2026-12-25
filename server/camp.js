@@ -1,5 +1,14 @@
+import {
+  installSites,
+  access,
+  closeGate,
+  processItem,
+  takeLoot,
+  exposure,
+} from './sites.js'
+import { insideRoom, reserved } from '../client/sites.js'
 import { routes, onRoad, hitsCar } from '../client/routes.js'
-import { populate, learn, collect } from './research.js'
+import { populate, learn } from './research.js'
 import { tier, stations, names, restriction } from '../client/items.js'
 import { floorAt, blocked, base, inside } from '../client/structure.js'
 import { allowed } from './building.js'
@@ -12,6 +21,15 @@ export function prepare(w) {
   w.parts ??= []
   w.objects ??= []
   populate(w)
+  installSites(w)
+  for (const o of w.objects)
+    if (o.kind === 'cache') {
+      o.refill ??= [
+        { id: 'scrap', qty: 12 },
+        { id: o.sample, qty: 1 },
+      ]
+      o.loot ??= structuredClone(o.refill)
+    }
   for (const key of Object.keys(w.players))
     w.players[key] = profile(w.players[key])
   if (!w.plantsV3) {
@@ -23,6 +41,7 @@ export function prepare(w) {
   }
   const lines = routes(w.seed)
   const inForest = (b) =>
+    !reserved(w.sites, b) &&
     !onRoad(lines, b, 3.25) &&
     !hitsCar(w.cars, b, 1) &&
     !w.objects.some((o) => o.kind === 'cache' && distance(o, b) < 1.45) &&
@@ -113,6 +132,7 @@ export function camp(w, io, online, phase) {
       p = v.p
     if (b.dead) return
     b.death = { x: p.x, z: p.z }
+    b.radiation = 0
     b.hp = 0
     b.dead = true
     const loot = b.slots.filter((s) => s && s.id !== 'tool')
@@ -193,6 +213,7 @@ export function camp(w, io, online, phase) {
             z = p.z - 1.8 * Math.cos(p.yaw),
             y = floorAt(w.parts, { x, z, y: p.y }, height(x, z, w.seed))
           if (
+            reserved(w.sites, { x, z }) ||
             onRoad(lines, { x, z }, 3.4) ||
             hitsCar(w.cars, { x, z }, 1) ||
             !allowed(w.parts, { x, z }, key) ||
@@ -219,6 +240,12 @@ export function camp(w, io, online, phase) {
                     progress: 0,
                   },
           )
+        } else if (item === 'water' || item === 'pills') {
+          b.radiation = Math.max(
+            0,
+            (b.radiation || 0) - (item === 'pills' ? 50 : 16),
+          )
+          if (item === 'water') b.water = Math.min(100, b.water + 40)
         } else if (['berry', 'meal', 'bandage', 'med'].includes(item)) {
           const food = item === 'meal' ? 35 : item === 'berry' ? 12 : 0
           b.food = Math.min(100, b.food + food)
@@ -231,11 +258,31 @@ export function camp(w, io, online, phase) {
         if (!--slots[i].qty) slots[i] = null
       } else {
         if (!o || distance(p, o) > 3.2) return fail('Подойди ближе')
-        if (o.kind === 'cache') {
-          if (op !== 'take') return
-          const msg = collect(b, o, now)
+        if (o.loot) {
+          if (o.kind === 'vault' && !insideRoom(w.sites[o.level], p))
+            return fail('Зайди внутрь склада')
+          if (op !== 'take' || !takeLoot(o, b, a, now))
+            return fail('Проверь место и содержимое')
+          if (o.kind === 'pack' && !o.loot.length) {
+            w.objects.splice(w.objects.indexOf(o), 1)
+            io.emit('remove', id)
+            return sync(v)
+          }
+        } else if (o.kind === 'reader' || o.kind === 'panel') {
+          const site = w.sites[o.level]
+          const msg = access(site, o, p, b, op, now)
           if (msg) return fail(msg)
-          socket.emit('message', '+12 скрапа · ' + names[o.sample])
+          io.emit('sites', w.sites)
+          socket.emit(
+            'message',
+            op === 'power'
+              ? 'Питание на 90 секунд'
+              : 'Дверь открыта на 60 секунд',
+          )
+        } else if (o.kind === 'refinery' || o.kind === 'recycler') {
+          if (op !== 'process' || !processItem(b, a.item, o.kind))
+            return fail('Проверь материалы и свободные ячейки')
+          socket.emit('message', 'Готово · результат в инвентаре')
         } else if (Object.hasOwn(stations, o.kind)) return
         else if (o.kind === 'bed') {
           const friend = online.get(a.friend)
@@ -243,17 +290,12 @@ export function camp(w, io, online, phase) {
             return fail()
           o.owner = friend.key
           io.to(friend.p.id).emit('message', 'Тебе передали спальник')
-        } else if (o.kind === 'pack') {
-          if (op !== 'take') return
-          o.loot = o.loot.filter((s) => !add(slots, s.id, s.qty))
-          if (!o.loot.length) {
-            w.objects.splice(w.objects.indexOf(o), 1)
-            io.emit('remove', id)
-            return sync(v)
-          }
         } else {
           const kiln = o.kind === 'kiln'
-          if (op === 'fuel' || op === 'input') {
+          if (op === 'oil') {
+            if (!consume(slots, 'fuel', 1)) return fail('Нужно топливо')
+            o.fuel += 4
+          } else if (op === 'fuel' || op === 'input') {
             const item = op === 'fuel' ? 'wood' : kiln ? 'ore' : 'berry'
             if (!consume(slots, item, 1)) return fail('Нет материала')
             o[op]++
@@ -273,13 +315,23 @@ export function camp(w, io, online, phase) {
   }
   setInterval(() => {
     const now = Date.now()
+    for (const s of w.sites)
+      if (
+        closeGate(
+          s,
+          [...online.values()].map((v) => v.p),
+          now,
+        )
+      )
+        io.emit('sites', w.sites)
     for (const b of w.bushes)
       if (b.until && b.until <= now) {
         b.until = 0
         io.emit('plant', b)
       }
     for (const o of w.objects) {
-      if (o.kind === 'cache' && o.until && now >= o.until) {
+      if (o.refill && o.until && now >= o.until) {
+        o.loot = structuredClone(o.refill)
         o.until = 0
         changed(o)
       }
@@ -303,6 +355,7 @@ export function camp(w, io, online, phase) {
       b.water = Math.max(0, b.water - 0.14)
       const burn = w.objects.some((o) => o.lit && distance(o, p) < 0.65)
       const loss =
+        exposure(w.sites, p, b, gear) +
         (burn ? 7 * (1 - gear.guard / 100) : 0) +
         b.cold * 0.012 +
         (!b.water || !b.food ? 1 : 0)

@@ -1,3 +1,4 @@
+import { equipment } from './monuments.js'
 import { stations } from './items.js'
 import * as T from 'three'
 import { part } from './island.js'
@@ -14,7 +15,20 @@ export function campScene(scene, objects) {
       m.scale.set(w, h, d)
       return m
     }
-    if (o.kind === 'cache') {
+    if (
+      o.level !== undefined &&
+      [
+        'vault',
+        'supply',
+        'reader',
+        'panel',
+        'barrel',
+        'refinery',
+        'recycler',
+      ].includes(o.kind)
+    )
+      equipment(g, o)
+    else if (o.kind === 'cache') {
       shape(cube, 0x293f58, 0, 0.36, 0, 1.05, 0.72, 0.72)
       shape(cube, 0xff9637, 0, 0.68, 0, 1.09, 0.18, 0.77)
       for (const x of [-0.35, 0.35])

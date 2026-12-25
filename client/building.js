@@ -346,7 +346,7 @@ export function builder(scene, cam, socket, get, notice, controls) {
       )
     else if (held() === 'plan') {
       const kind = choices[index],
-        o = project(parts, p, kind, r, seed, get().cars),
+        o = project(parts, p, kind, r, seed, get().cars, get().sites),
         [title, n, item = 'wood'] = pieces[kind]
       let ok = false
       if (o) {

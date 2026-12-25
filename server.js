@@ -1,3 +1,4 @@
+import { siteCollision } from './client/sites.js'
 import { hitsCar } from './client/routes.js'
 import { tools } from './client/items.js'
 import { building } from './server/building.js'
@@ -77,6 +78,7 @@ io.on('connection', (socket) => {
     version: world.version,
     nodes: world.nodes,
     cars: world.cars,
+    sites: world.sites,
     phase: phase(),
     p,
     bag,
@@ -99,12 +101,17 @@ io.on('connection', (socket) => {
       Math.hypot(m.x, m.z) > 111 * scale ||
       Math.hypot(m.x - p.x, m.z - p.z) >
         Math.min(3, 0.45 + 0.009 * (now - last)) ||
-      [0.25, 0.5, 0.75, 1].some((t) =>
-        blocked(world.parts, {
-          x: p.x + (m.x - p.x) * t,
-          z: p.z + (m.z - p.z) * t,
-          y: m.y,
-        }),
+      [0.25, 0.5, 0.75, 1].some(
+        (t) =>
+          siteCollision(world.sites, {
+            x: p.x + (m.x - p.x) * t,
+            z: p.z + (m.z - p.z) * t,
+          }) ||
+          blocked(world.parts, {
+            x: p.x + (m.x - p.x) * t,
+            z: p.z + (m.z - p.z) * t,
+            y: m.y,
+          }),
       ) ||
       m.y < ground - 0.1 ||
       m.y > Math.max(-1, ground) + 1.8 ||

@@ -1,10 +1,21 @@
+import { siteCollision } from './sites.js'
 import { hitsCar } from './routes.js'
 import { blocked, floorAt } from './structure.js'
 import * as T from 'three'
 import { part } from './island.js'
 import { height, scale } from '../server/worldGen.js'
 import { eye, radius } from '../server/combat.js'
-export function move(p, dt, keys, cam, nodes, seed, parts, cars = []) {
+export function move(
+  p,
+  dt,
+  keys,
+  cam,
+  nodes,
+  seed,
+  parts,
+  cars = [],
+  sites = [],
+) {
   const angle = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ')
   p.yaw = angle.y
   p.pitch = angle.x
@@ -27,6 +38,7 @@ export function move(p, dt, keys, cam, nodes, seed, parts, cars = []) {
     p[axis] += v[axis]
     if (
       Math.hypot(p.x, p.z) > 110 * scale ||
+      siteCollision(sites, p) ||
       hitsCar(cars, p) ||
       blocked(parts, p) ||
       floorAt(parts, p, ground) > p.y + 0.6 ||
