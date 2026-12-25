@@ -1,0 +1,2 @@
+# RustMini
+Rust for everyone
