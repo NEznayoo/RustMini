@@ -1,3 +1,4 @@
+import { blueprints, supplies, outputs, firearms, weapons } from './arsenal.js'
 import { cards, colors, titles, insideRoom, recycle } from './sites.js'
 import { routes, paintRoads } from './routes.js'
 const art = [
@@ -62,7 +63,27 @@ const icons = {
   pants: '👖',
   pack: '🎒',
 }
+for (const [id, a] of Object.entries({ ...blueprints, ...supplies }))
+  icons[id] = a.at(-1)
+Object.assign(icons, {
+  bone: '🦴',
+  meat: '🥩',
+  steak: '🍖',
+  fat: '◒',
+  leather: '◈',
+})
 function icon(id) {
+  if (firearms.includes(id) || id === 'nailer') {
+    const short = ['revolver', 'python', 'spark', 'nailer'].includes(id)
+    return `<svg viewBox="0 0 48 48"><g transform="rotate(-32 24 24)" stroke="#151b1c" stroke-width="1.2">
+ <path fill="#985531" d="M${short ? 14 : 3} 19H22V24H13L${short ? 9 : 2} 28Z"/>
+ <path fill="#c98144" d="M15 22h7l-4 12h-6Z"/>
+ <path fill="#96a7ab" d="M15 17H34V25H15Z M34 19H46V22H34Z"/>
+ ${short ? '<circle cx="23" cy="21" r="4" fill="#455055"/>' : '<path d="M24 24h6l3 10-6 2Z" fill="#566064"/>'}
+ <path d="M28 17h10v6H28Z" fill="${id === 'rifle' ? '#d58b41' : '#6e8087'}"/>
+ </g></svg>`
+  }
+
   const v = art[['tool', 'wood', 'stone'].indexOf(id)]
   return v
     ? '<svg viewBox="0 0 48 48">' + v + '</svg>'
@@ -320,11 +341,15 @@ export function panel(socket, controls, get, notice) {
       helmet: 'Усиленная защита головы',
       parka: 'Тепло +78',
       drill: 'Дополнительно 7 камня или руды',
+      lamp: 'Фонарь на огнестрельном оружии · F включить или выключить.',
+      suppressor: 'Снижает громкость выстрела, пока лежит в инвентаре.',
+      scope: 'Увеличение при удержании ПКМ с огнестрельным оружием.',
+      boneknife: 'Удар по туше даёт вдвое больше материалов.',
       tool: 'Ударь по дереву или валуну, затем целься по меткам.',
       scrap: 'Для верстаков и изучения чертежей.',
       ore: 'Переплавь в печи с древесиной.',
       plan: 'ПКМ — деталь · R — поворот · ЛКМ — установка',
-      hammer: 'ЛКМ — улучшить · ПКМ — ремонт',
+      hammer: 'ЛКМ — улучшить · Удерживай ПКМ для меню',
       lab: 'Изучение образца за половину цены.',
     }
     if (mode === 'craft') {
@@ -336,7 +361,11 @@ export function panel(socket, controls, get, notice) {
           ['plan', 'hammer', 'fire', 'bed', 'kiln', 'hq'],
         ],
         ['Снаряжение', ['bandage', 'cap', 'coat', 'pants', 'armor']],
-        ['Чертежи', Object.keys(tech)],
+        ['Припасы', Object.keys(supplies)],
+        ...[1, 2, 3].map((l) => [
+          'Верстак ' + l,
+          Object.keys(tech).filter((k) => tech[k][0] === l),
+        ]),
       ]) {
         book += '<h3>' + group + '</h3><div class="catalog">'
         for (const id of ids) {
@@ -361,6 +390,7 @@ export function panel(socket, controls, get, notice) {
             icon(id) +
               '<div>' +
               names[id] +
+              (outputs[id] ? ' ×' + outputs[id] : '') +
               '<em>' +
               needs +
               '</em><em>' +
@@ -394,46 +424,68 @@ export function panel(socket, controls, get, notice) {
       side = '<h3>' + names[obj.kind] + '</h3>'
       if (Object.hasOwn(stations, obj.kind)) {
         const lab = obj.kind === 'lab'
-        side +=
-          '<em>' +
-          (lab
-            ? 'Образец и скрап будут потрачены. Уровень верстака нужен для крафта.'
-            : 'Изучи чертежи по порядку. Уровень верстака ' +
-              stations[obj.kind]) +
-          '</em>'
-        for (const id of ['axe', 'med', 'parka', 'pick', 'helmet', 'drill']) {
-          const [lv, fee, parent] = tech[id]
-          if (!lab && !parent)
-            side +=
-              '<h3>' +
-              (id === 'axe' ? 'Полевое снаряжение' : 'Горное дело') +
-              '</h3>'
-          const known = b.known.includes(id),
+        const lv = stations[obj.kind],
+          scrap = count(b.slots, 'scrap')
+        const ids = Object.keys(tech).filter((k) => lab || tech[k][0] === lv)
+        function node(id) {
+          const [, fee, parent] = tech[id],
             price = lab ? fee / 2 : fee
-          const reason = known
+          const known = b.known.includes(id),
+            locked = lab
+              ? !count(b.slots, id)
+              : parent && !b.known.includes(parent)
+          const hint = known
             ? 'Изучено'
-            : lab && !count(b.slots, id)
-              ? 'Нужен образец'
-              : !lab && lv > stations[obj.kind]
-                ? 'Верстак ' + lv
-                : !lab && parent && !b.known.includes(parent)
-                  ? 'Сначала ' + names[parent]
-                  : ''
-          side += btn(
+            : locked
+              ? lab
+                ? 'Нужен образец'
+                : 'Сначала ' + names[parent]
+              : 'Изучить'
+          return btn(
             'learn',
             icon(id) +
-              '<div>' +
-              (parent && !lab ? '↳ ' : '') +
+              '<b>' +
               names[id] +
-              '<em>' +
-              (reason || 'Изучить') +
-              ' · ' +
-              price +
-              ' скрапа</em></div>',
-            'data-tech="' + id + '" title="' + notes[id] + '"',
-            !!reason || count(b.slots, 'scrap') < price,
+              '</b><small>' +
+              (known ? '✓ Изучено' : '⚙ ' + price) +
+              '</small>',
+            'data-tech="' +
+              id +
+              '" class="' +
+              (known ? 'done' : locked ? 'locked' : 'ready') +
+              '" title="' +
+              hint +
+              '"',
+            known || locked || scrap < price,
           )
         }
+        function branch(parent) {
+          const children = ids.filter((k) => tech[k][2] === parent)
+          return children.length
+            ? '<ul>' +
+                children
+                  .map((k) => '<li>' + node(k) + branch(k) + '</li>')
+                  .join('') +
+                '</ul>'
+            : ''
+        }
+        show(
+          '<div class="bookTitle"><h2>' +
+            names[obj.kind] +
+            '</h2><span>' +
+            (lab
+              ? 'Образец и половина стоимости в скрапе'
+              : 'Изучи верхний узел, чтобы открыть следующие · ' +
+                ids.filter((k) => b.known.includes(k)).length +
+                ' / ' +
+                ids.length) +
+            '</span></div><div class="book branches">' +
+            (lab
+              ? '<div class="samples">' + ids.map(node).join('') + '</div>'
+              : branch()) +
+            '</div>',
+        )
+        return
       } else if (obj.loot) {
         const grid = Array.from(
           { length: Math.max(24, Math.ceil(obj.loot.length / 6) * 6) },
@@ -532,7 +584,23 @@ export function panel(socket, controls, get, notice) {
           ' с</p>' +
           btn('fuel', '+ Древесина') +
           btn('oil', '+ Топливо · 48 с') +
-          btn('input', '+ ' + (kiln ? 'Руда' : 'Ягоды') + ' · ' + obj.input) +
+          btn(
+            'input',
+            '+ ' +
+              (kiln ? 'Руда' : 'Ягоды') +
+              ' · ' +
+              (obj.meat ? 0 : obj.input),
+            '',
+            obj.meat,
+          ) +
+          (kiln
+            ? ''
+            : btn(
+                'meat',
+                '+ Мясо · ' + (obj.meat ? obj.input : 0),
+                '',
+                !obj.meat && (obj.output || obj.input),
+              )) +
           btn('toggle', obj.lit ? 'Погасить' : 'Разжечь') +
           '<progress max="6" value="' +
           obj.progress +
@@ -540,7 +608,7 @@ export function panel(socket, controls, get, notice) {
           btn(
             'take',
             'Забрать · ' +
-              (kiln ? 'Железо' : 'Печёные ягоды') +
+              (kiln ? 'Железо' : obj.meat ? 'Жаркое' : 'Печёные ягоды') +
               ' ×' +
               obj.output,
             '',
@@ -556,7 +624,15 @@ export function panel(socket, controls, get, notice) {
           ? selected >= 24
             ? 'Снять'
             : 'Надеть'
-          : ['meal', 'berry', 'bandage', 'med', 'water', 'pills'].includes(s.id)
+          : [
+                'meal',
+                'steak',
+                'berry',
+                'bandage',
+                'med',
+                'water',
+                'pills',
+              ].includes(s.id)
             ? 'Использовать'
             : '')
     const chosen = s || b.slots[p.slot]
@@ -570,6 +646,9 @@ export function panel(socket, controls, get, notice) {
             names[chosen.id] +
             '</h2><p>' +
             (notes[chosen.id] ||
+              (weapons[chosen.id]
+                ? 'ЛКМ · атака. Расходуется ' + names[weapons[chosen.id][3]]
+                : '') ||
               (builds.includes(chosen.id)
                 ? 'Установи на свободном месте перед собой.'
                 : wear[chosen.id]

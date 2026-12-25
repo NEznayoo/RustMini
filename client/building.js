@@ -147,27 +147,64 @@ export function builder(scene, cam, socket, get, notice, controls) {
     dy = 0,
     choice = -1
   const circle = Math.PI * 2
-  wheel.innerHTML =
-    choices
-      .map((id, i) => {
-        const a = (i / choices.length) * circle
-        return (
-          '<div style="left:' +
-          (50 + 42 * Math.sin(a)) +
-          '%;top:' +
-          (50 - 42 * Math.cos(a)) +
-          '%">' +
-          pieces[id][0] +
-          '</div>'
-        )
-      })
-      .join('') + '<output></output>'
+  const actions = {
+    upgrade: 'Улучшить',
+    repair: 'Ремонт',
+    rotate: 'Повернуть',
+    demolish: 'Снести',
+  }
+  let radial = choices,
+    target
+  function showWheel(repair) {
+    radial = repair ? Object.keys(actions) : choices
+    target = repair ? focus : null
+    wheel.innerHTML =
+      radial
+        .map((id, i) => {
+          const a = (i / radial.length) * circle
+          return (
+            '<div style="left:' +
+            (50 + 42 * Math.sin(a)) +
+            '%;top:' +
+            (50 - 42 * Math.cos(a)) +
+            '%">' +
+            (actions[id] || pieces[id][0]) +
+            '</div>'
+          )
+        })
+        .join('') + '<output></output>'
+    controls.enabled = false
+    wheel.hidden = false
+    dx = dy = 0
+    choice = -1
+    highlight()
+  }
   function highlight() {
     const id = choices[choice < 0 ? index : choice],
       piece = pieces[id]
-    choices.forEach((v, i) =>
+    radial.forEach((v, i) =>
       wheel.children[i].classList.toggle('picked', i === choice),
     )
+    if (target) {
+      const op = radial[choice],
+        g = target.grade + 1
+      wheel.lastChild.innerText =
+        choice < 0
+          ? 'Киянка\nВыбери действие'
+          : actions[op] +
+            '\n' +
+            (op === 'upgrade'
+              ? g > 4
+                ? 'Максимум'
+                : grades[g] + ' · ' + names[materials[g]] + ' ×' + cost[g]
+              : op === 'repair'
+                ? names[materials[g - 1]] + ' ×1'
+                : op === 'demolish'
+                  ? 'Первые 10 минут'
+                  : 'На месте') +
+            '\nОтпусти ПКМ'
+      return
+    }
     wheel.lastChild.innerText =
       piece[0] +
       '\n' +
@@ -178,7 +215,10 @@ export function builder(scene, cam, socket, get, notice, controls) {
   }
   function finish(ok) {
     if (wheel.hidden) return
-    if (ok && choice >= 0) index = choice
+    if (ok && choice >= 0) {
+      if (target) send(radial[choice], { id: target.id })
+      else index = choice
+    }
     controls.enabled = true
     wheel.hidden = true
   }
@@ -198,8 +238,8 @@ export function builder(scene, cam, socket, get, notice, controls) {
         len < 10
           ? -1
           : Math.round(
-              (Math.atan2(dx, -dy) / circle) * choices.length + choices.length,
-            ) % choices.length
+              (Math.atan2(dx, -dy) / circle) * radial.length + radial.length,
+            ) % radial.length
       highlight()
     },
     true,
@@ -308,16 +348,13 @@ export function builder(scene, cam, socket, get, notice, controls) {
     if (pin) return true
     if (held() === 'plan') {
       if (right) {
-        controls.enabled = false
-        wheel.hidden = false
-        dx = dy = 0
-        choice = -1
-        highlight()
+        showWheel(false)
       } else send('place', { kind: choices[index], r })
       return true
     }
     if (held() === 'hammer' && focus) {
-      send(right ? 'repair' : 'upgrade')
+      if (right) showWheel(true)
+      else send('upgrade')
       return true
     }
     return false
@@ -447,7 +484,7 @@ export function builder(scene, cam, socket, get, notice, controls) {
               ' ' +
               cost[g + 1] +
               '\n'
-            : '') + 'ПКМ — ремонт · R — поворот · X — снести',
+            : '') + 'ПКМ — меню · F — ремонт · R — поворот · X — снести',
         )
     } else if (held() === 'hammer') lines.push('Наведи киянку на постройку')
     label.hidden = !lines.length

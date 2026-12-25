@@ -11,15 +11,58 @@ export const recycle = {
   gear: { scrap: 6, metal: 2 },
   wire: { scrap: 4, cloth: 2 },
 }
+
+// x, z, width, depth in local metres. Geometry and navigation share the same plan.
+export const walls = [
+  [0, -7, 11.3, 0.3],
+  [-5.5, -2, 0.3, 10],
+  [5.5, -2, 0.3, 10],
+  [-3.5, 3, 4, 0.3],
+  [3.5, 3, 4, 0.3],
+  [-8, 1, 0.28, 10],
+  [8, 1, 0.28, 10],
+  [-6, 7, 4, 0.28],
+  [6, 7, 4, 0.28],
+  [-2.4, -3.5, 0.25, 3],
+  [2.4, -0.5, 0.25, 3],
+]
+export const fixtures = [
+  [
+    [-4.9, 5.8, 1, 0.85],
+    [4.9, 5.8, 1, 0.85],
+    [-4, -2, 1.3, 1],
+    [4, -4.7, 1.3, 1],
+  ],
+  [
+    [-3.8, 5.8, 1.4, 1.4],
+    [3.8, 5.8, 1.4, 1.4],
+    [-4, -4.9, 1.4, 1.4],
+    [4, -3, 1.4, 1.4],
+  ],
+  [
+    [-3.9, 5.8, 2, 0.8],
+    [3.9, 5.8, 2, 0.8],
+    [-4, 0.5, 1.6, 0.9],
+    [4, -4, 1.6, 0.9],
+  ],
+]
 export function insideRoom(site, p) {
-  return Math.max(Math.abs(p.x - site.x), Math.abs(p.z - site.z)) < 2.85
+  return (
+    Math.abs(p.x - site.x) < 5.35 && p.z - site.z < 2.85 && p.z - site.z > -6.85
+  )
 }
 export function siteCollision(sites, p) {
   return sites.some((s) => {
-    const x = Math.abs(s.x - p.x),
+    const x = p.x - s.x,
       z = p.z - s.z
-    if (x > 3.32 || Math.abs(z) > 3.32) return false
-    return x >= 2.68 || z <= -2.68 || (z >= 2.68 && (x > 0.86 || !s.open))
+    if (Math.abs(x) > 8.5 || Math.abs(z) > 7.5) return false
+    const touches = ([cx, cz, w, d]) =>
+      Math.abs(x - cx) < w / 2 + 0.21 && Math.abs(z - cz) < d / 2 + 0.21
+    return (
+      (!s.open && touches([0, 3, 3, 0.3])) ||
+      walls.some(touches) ||
+      fixtures[s.level].some(touches)
+    )
   })
 }
 export function reserved(sites, p) {

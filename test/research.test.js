@@ -13,7 +13,8 @@ test('Technology branches enforce dependencies, radius and workstation level', (
     two = station('bench2'),
     three = station('bench3')
   assert.ok(!craft(b, 'axe', 3))
-  assert.ok(learn(b, two, 'med', p))
+  assert.ok(learn(b, two, 'smg', p))
+  assert.ok(learn(b, three, 'axe', p))
   assert.ok(learn(b, one, 'axe', { ...p, x: 3.1 }))
   assert.equal(count(b.slots, 'scrap'), 100)
   assert.equal(learn(b, one, 'axe', p), '')

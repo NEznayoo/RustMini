@@ -61,7 +61,14 @@ export function building(w, io, online) {
   setInterval(() => {
     if (upkeep(w, Date.now())) publish()
   }, 5000).unref()
-  return (socket, v) => {
+  connect.damage = (o, n) => {
+    if (!w.parts.includes(o)) return
+    o.hp -= Math.ceil(n)
+    if (o.hp <= 0) remove(w.parts, o)
+    publish()
+  }
+  return connect
+  function connect(socket, v) {
     const { p, key } = v,
       b = w.players[key],
       parts = w.parts

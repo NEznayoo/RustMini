@@ -1,3 +1,4 @@
+import { armory } from './weapons.js'
 import { monuments } from './monuments.js'
 import { titles } from './sites.js'
 let sites = [],
@@ -138,7 +139,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (!controls.isLocked || ui.active()) return
-  if (!e.repeat && build.key(e)) return
+  if (!e.repeat && (build.key(e) || combat.key(e.code))) return
   if (build.typing()) return
   if (e.code === 'KeyE' && !e.repeat) {
     socket.emit('move', me)
@@ -170,7 +171,7 @@ addEventListener('mousedown', (e) => {
     controls.isLocked &&
     !ui.active() &&
     [0, 2].includes(e.button) &&
-    build.click(e.button === 2)
+    (combat.click(e.button === 2) || build.click(e.button === 2))
   )
     return
   if (
@@ -185,7 +186,9 @@ addEventListener('mousedown', (e) => {
   if (!tools.includes(item)) {
     if (
       builds.includes(item) ||
-      ['berry', 'meal', 'bandage', 'med', 'water', 'pills'].includes(item)
+      ['berry', 'steak', 'meal', 'bandage', 'med', 'water', 'pills'].includes(
+        item,
+      )
     ) {
       socket.emit('move', me)
       socket.emit('action', { op: 'use', i: me.slot })
@@ -221,6 +224,15 @@ const build = builder(
   () => ({ me, bag, nodes, seed, cars, sites, peers, objects: ui.objects }),
   notice,
   controls,
+)
+const combat = armory(
+  scene,
+  cam,
+  socket,
+  controls,
+  () => ({ me, bag }),
+  sound,
+  notice,
 )
 const campUpdate = campScene(scene, ui.objects)
 socket.on('bag', (b) => {
@@ -263,7 +275,7 @@ socket.on('init', (data) => {
     )
   sites = data.sites
   updateSites = monuments(scene, sites, seed)
-  renderWorld = island(scene, seed, nodes, cars)
+  renderWorld = island(scene, seed, nodes, cars, sites)
   select(0)
   button.disabled = false
   button.textContent = 'Войти на остров →'
@@ -431,6 +443,7 @@ renderer.setAnimationLoop((now) => {
       a.update(p, dt, true)
     } else others.get(p.id).update(p, dt)
   }
+  combat.update(playing, dt, now)
   build.update(playing)
   campUpdate(playing ? me : cam.position, now)
   renderWorld(me, phase, cam)

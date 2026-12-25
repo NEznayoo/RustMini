@@ -1,3 +1,4 @@
+import { outputs } from '../client/arsenal.js'
 import { wear, recipes, max, count, restriction } from '../client/items.js'
 export function add(slots, id, qty) {
   const old = slots
@@ -42,7 +43,7 @@ export function craft(b, id, level = 0) {
   const copy = structuredClone(b.slots)
   for (const [item, n] of Object.entries(recipes[id]))
     if (!consume(copy, item, n)) return false
-  if (!add(copy, id, 1)) return false
+  if (!add(copy, id, outputs[id] || 1)) return false
   b.slots = copy
   return true
 }

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { part } from './island.js'
-import { titles, colors } from './sites.js'
+import { titles, colors, walls, fixtures } from './sites.js'
 import { height } from '../server/worldGen.js'
 const cube = new T.BoxGeometry()
 function box(g, c, x, y, z, w, h, d) {
@@ -37,51 +37,79 @@ export function monuments(scene, sites, seed) {
       accent = colors[s.level],
       shell = [0xe8c389, 0x899cb8, 0x687563][s.level]
     const b = (...args) => box(g, ...args)
-    const top =
-      Math.max(
-        ...[-3, 0, 3].flatMap((x) =>
-          [-3, 3].map((z) => height(s.x + x, s.z + z, seed) - s.y),
-        ),
-      ) + 3.45
-    const h = top + 3
-    b(shell, 0, top - h / 2, -3, 6.25, h, 0.32)
-    for (const d of [-1, 1]) {
-      b(shell, d * 3, top - h / 2, 0, 0.32, h, 6)
-      b(shell, d * 2.08, top - h / 2, 3, 2.0, h, 0.32)
-      b(shade, d * 1.14, top - h / 2, 3, 0.14, h, 0.46)
-      for (const z of [-3, 3]) b(shade, 3 * d, top - h / 2, z, 0.36, h, 0.36)
-    }
-    b(shade, 0, top, 0, 6.65, 0.32, 6.65)
-    b(accent, 0, top - 0.24, 3.21, 6.32, 0.2, 0.26)
-    const door = b(accent, 0, top - h / 2, 3, 2.23, h, 0.19)
-    sign(
-      g,
-      titles[s.level].toUpperCase(),
-      0,
-      top + 0.57,
-      s.level ? 3.39 : 8.21,
-      4.55,
+    const ground = (x, z) => height(s.x + x, s.z + z, seed) - s.y
+    const heights = [-8, -4, 0, 4, 8].flatMap((x) =>
+      [-7, -3, 0, 3, 7].map((z) => ground(x, z)),
     )
-    if (!s.level) {
-      b(0xf8d59c, 0, top + 0.3, 5.9, 8, 0.28, 4.6)
-      b(0xce502f, 0, top + 0.51, 8.17, 8, 0.43, 0.2)
-      for (const d of [-1, 1]) {
-        b(shade, 3.24 * d, top / 2, 6.7, 0.26, top + 3, 0.26)
-        b(0xd34331, 3.24 * d, 0.18, 6.7, 1, 2.5, 0.7)
-        b(0xece1c8, 3.24 * d, 1.3, 6.7, 0.94, 0.77, 0.77)
-        b(shade, 3.24 * d, 1.35, 7.1, 0.56, 0.4, 0.06)
+    const top = Math.max(...heights) + 4.2,
+      bottom = Math.min(...heights) - 0.5,
+      h = top - bottom,
+      mid = (top + bottom) / 2
+    for (const [i, [x, z, w, d]] of walls.entries()) {
+      b(i > 8 ? shade : shell, x, mid, z, w, h, d)
+      b(accent, x, top - 0.48, z, w + 0.035, 0.18, d + 0.035)
+    }
+    b(shade, 0, top, -2, 11.6, 0.32, 10.6)
+    b(shade, 0, top, 5.15, 16.6, 0.32, 4.65)
+    for (const x of [-6.8, 6.8]) b(shade, x, top, -0.6, 2.95, 0.32, 7.4)
+    for (const z of [-5, 0, 5]) {
+      if (z === 0) {
+        const light = new T.PointLight(0xffe6c1, 15, 12)
+        light.position.set(0, top - 0.65, z)
+        g.add(light)
       }
-    } else if (s.level === 1) {
+      b(0xffefd7, 0, top - 0.23, z, 3, 0.13, 0.55).material.emissive.setHex(
+        0xffecd4,
+      )
+    }
+    for (const d of [-1, 1]) {
+      const x = d * 6,
+        y = ground(x, 7)
+      b(shade, x, y + 1.8, 7.16, 3.8, 1.88, 0.085)
+      b(0x446876, x, y + 1.8, 7.215, 3.62, 1.7, 0.045)
+      for (const a of [-0.9, 0, 0.9])
+        b(shade, x + a, y + 1.8, 7.26, 0.072, 1.78, 0.065)
+      b(shade, x, y + 0.86, 7.27, 3.98, 0.12, 0.32)
+      sign(g, d < 0 ? '← СНАБЖЕНИЕ' : 'НЕФТЬ →', x, y + 3.1, 7.24, 2.7)
+      for (const a of [-1, 1]) b(shade, x + a * 1.94, mid, 7.09, 0.15, h, 0.29)
+    }
+    const door = b(accent, 0, mid, 3, 3, h, 0.2)
+    sign(g, 'СКЛАД  /  0' + (s.level + 1), 0, top - 0.87, 3.22, 3.7)
+    sign(g, titles[s.level].toUpperCase(), 0, top + 0.32, 7.52, 6)
+    b(accent, 0, top, 7.4, 16.65, 0.42, 0.18)
+    for (const [x, z, w, d] of fixtures[s.level]) {
+      const y = ground(x, z)
+      if (!s.level) {
+        b(0xd34331, x, y + 0.55, z, w, 1.6, d)
+        b(0xeee9cc, x, y + 1.6, z, w, 0.8, d)
+        b(shade, x, y + 1.6, z + d / 2, 0.67, 0.4, 0.06)
+      } else if (s.level === 1) {
+        part(
+          g,
+          new T.CylinderGeometry(0.7, 0.7, 3.6, 16),
+          0xc56430,
+          x,
+          y + 1.35,
+          z,
+        )
+        for (const dy of [0.4, 2.6]) b(shade, x, y + dy, z, w, 0.16, d)
+      } else {
+        for (const dy of [0.28, 0.96]) b(0x415344, x, y + dy, z, w, 0.65, d)
+        for (const a of [-0.32, 0.32])
+          b(0x232e2e, x + w * a, y + 0.63, z, 0.1, 1.36, d + 0.05)
+      }
+    }
+    if (s.level === 1) {
       for (const x of [-1.6, 1.6])
         for (const z of [-1.6, 1.6]) b(shade, x, top + 1, z, 0.3, 2, 0.3)
-      part(g, new T.SphereGeometry(3.55, 24, 16), 0xb55532, 0, top + 4.68, 0)
+      part(g, new T.SphereGeometry(5.65, 24, 16), 0xb55532, 0, top + 6.7, 0)
       for (const a of [-0.7, 0.7])
         part(
           g,
-          new T.TorusGeometry(3.58, 0.11, 8, 40),
+          new T.TorusGeometry(5.7, 0.11, 8, 40),
           0xf3cb8b,
           0,
-          top + 4.68,
+          top + 6.7,
           0,
         ).rotation.x = a
     } else {

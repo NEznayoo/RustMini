@@ -1,3 +1,4 @@
+import { model } from './weapons.js'
 import { siteCollision } from './sites.js'
 import { hitsCar } from './routes.js'
 import { blocked, floorAt } from './structure.js'
@@ -94,6 +95,10 @@ export function avatar(scene) {
   const legs = [1, 3].map((i) =>
     part(limbs[i], new T.CapsuleGeometry(0.117, 0.4), 0x309d82, 0, -0.31, 0),
   )
+  const held = new T.Group()
+  body.add(held)
+  held.position.set(0.23, 1.22, -0.48)
+  let lastWeapon
   let last,
     attack = 0,
     walk = 0
@@ -101,6 +106,12 @@ export function avatar(scene) {
     root,
     update(p, dt, init = false) {
       root.visible = !p.dead
+      held.visible = !!p.weapon
+      if (p.weapon && lastWeapon !== p.weapon) {
+        model(held, p.weapon)
+        lastWeapon = p.weapon
+      }
+      held.rotation.x = p.pitch
       hat.visible = !!p.gear?.[0]
       coat.visible = ['coat', 'parka'].includes(p.gear?.[1])
       armor.visible = p.gear?.[1] === 'armor'
@@ -119,8 +130,10 @@ export function avatar(scene) {
       const step = moving ? 0.53 * Math.sin(walk) : 0
       limbs[1].rotation.x = step
       limbs[3].rotation.x = -step
-      limbs[0].rotation.x = -step
-      limbs[2].rotation.x = step + 2 * Math.sin(attack * 9.81)
+      limbs[0].rotation.x = p.weapon ? 1.27 + p.pitch : -step
+      limbs[2].rotation.x = p.weapon
+        ? 1.38 + p.pitch
+        : step + 2 * Math.sin(attack * 9.81)
     },
   }
 }

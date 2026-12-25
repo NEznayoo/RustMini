@@ -246,8 +246,17 @@ export function camp(w, io, online, phase) {
             (b.radiation || 0) - (item === 'pills' ? 50 : 16),
           )
           if (item === 'water') b.water = Math.min(100, b.water + 40)
-        } else if (['berry', 'meal', 'bandage', 'med'].includes(item)) {
-          const food = item === 'meal' ? 35 : item === 'berry' ? 12 : 0
+        } else if (
+          ['berry', 'steak', 'meal', 'bandage', 'med'].includes(item)
+        ) {
+          const food =
+            item === 'steak'
+              ? 55
+              : item === 'meal'
+                ? 35
+                : item === 'berry'
+                  ? 12
+                  : 0
           b.food = Math.min(100, b.food + food)
           b.water = Math.min(100, b.water + (food ? 18 : 0))
           b.hp = Math.min(
@@ -295,7 +304,14 @@ export function camp(w, io, online, phase) {
           if (op === 'oil') {
             if (!consume(slots, 'fuel', 1)) return fail('Нужно топливо')
             o.fuel += 4
+          } else if (op === 'meat' && !kiln) {
+            if ((o.input || o.output) && !o.meat)
+              return fail('Сначала забери ягоды')
+            if (!consume(slots, 'meat', 1)) return fail('Нет мяса')
+            o.meat = true
+            o.input++
           } else if (op === 'fuel' || op === 'input') {
+            if (op === 'input' && o.meat) return fail('Сначала забери жаркое')
             const item = op === 'fuel' ? 'wood' : kiln ? 'ore' : 'berry'
             if (!consume(slots, item, 1)) return fail('Нет материала')
             o[op]++
@@ -303,9 +319,13 @@ export function camp(w, io, online, phase) {
             if (!o.lit && !o.burn && !o.fuel) return fail('Добавь древесину')
             o.lit = !o.lit
           } else if (op === 'take') {
-            if (!o.output || !add(slots, kiln ? 'metal' : 'meal', o.output))
+            if (
+              !o.output ||
+              !add(slots, kiln ? 'metal' : o.meat ? 'steak' : 'meal', o.output)
+            )
               return fail('Нет готовых предметов или места')
             o.output = 0
+            if (!o.input) o.meat = false
           } else return
         }
         changed(o)
@@ -364,5 +384,6 @@ export function camp(w, io, online, phase) {
       else sync(v)
     }
   }, 1000)
+  Object.assign(connect, { sync, die })
   return connect
 }

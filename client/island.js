@@ -22,8 +22,10 @@ const palette = {
   Пляж: 0xffdb91,
   Пустыня: 0xf0a15e,
 }
-export function island(scene, seed, nodes, cars) {
+export function island(scene, seed, nodes, cars, sites = []) {
   const lines = routes(seed)
+  const paving = (x, z) =>
+    sites.some((s) => Math.abs(s.x - x) < 8.6 && Math.abs(s.z - z) < 7.8)
   const rnd = random(seed)
   const land = new T.PlaneGeometry(
     230 * scale,
@@ -39,7 +41,7 @@ export function island(scene, seed, nodes, cars) {
       h = height(x, z, seed)
     pos.setY(i, h)
     colors.push(
-      ...new T.Color(palette[biome(x, z, h)])
+      ...new T.Color(paving(x, z) ? 0x858785 : palette[biome(x, z, h)])
         .multiplyScalar(0.92 + 0.08 * rnd())
         .toArray(),
     )
@@ -127,6 +129,7 @@ export function island(scene, seed, nodes, cars) {
       z = (rnd() * 170 - 85) * scale,
       y = height(x, z, seed)
     if (
+      paving(x, z) ||
       onRoad(lines, { x, z }, 3.05) ||
       hitsCar(cars, { x, z }, 0.3) ||
       biome(x, z, y) !== 'Лес'

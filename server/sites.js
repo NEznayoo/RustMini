@@ -4,8 +4,27 @@ import { reserved, cards, insideRoom, recycle } from '../client/sites.js'
 import { add, consume } from './storage.js'
 import { distance } from '../client/items.js'
 
+const offsets = {
+  panel: [-2.25, 3.55],
+  reader: [2.25, 3.55],
+  vault: [0, -5.7],
+  supply: [-6.65, 4.4],
+  barrel: [6.65, 4.4],
+  recycler: [6.7, -2],
+  refinery: [-6.7, -2],
+}
 export function installSites(w) {
-  if (w.sites) return
+  if (w.sites) {
+    for (const o of w.objects)
+      if (Object.hasOwn(offsets, o.kind)) {
+        const s = w.sites[o.level],
+          [dx, dz] = offsets[o.kind]
+        o.x = s.x + dx
+        o.z = s.z + dz
+        o.y = height(o.x, o.z, w.seed)
+      }
+    return
+  }
   const rand = random(w.seed + 47213),
     lines = routes(w.seed)
   w.sites = []
@@ -50,7 +69,8 @@ export function installSites(w) {
       )
     const s = best
     w.sites.push(s)
-    function place(kind, dx, dz, items) {
+    function place(kind, items) {
+      const [dx, dz] = offsets[kind]
       const x = s.x + dx,
         z = s.z + dz
       const o = {
@@ -68,19 +88,17 @@ export function installSites(w) {
       }
       w.objects.push(o)
     }
-    place('panel', -3.7, 1.9)
-    place('reader', 1.65, 3.35)
+    place('panel')
+    place('reader')
     place(
       'vault',
-      0,
-      -0.8,
       [
         { blue: 1, fuse: 1, scrap: 15, metal: 4 },
         { red: 1, fuse: 1, hq: 2, med: 1 },
         { drill: 1, hq: 5, scrap: 40, armor: 1 },
       ][level],
     )
-    place('supply', -4.9, 5.1, {
+    place('supply', {
       ...(level ? {} : { green: 1 }),
       fuse: 1,
       pills: 2,
@@ -88,9 +106,9 @@ export function installSites(w) {
       gear: 1,
       wire: 1,
     })
-    place('barrel', 5, 4, { crude: 4 })
-    place('recycler', 5, -0.4)
-    place('refinery', -5, -2.8)
+    place('barrel', { crude: 4 })
+    place('recycler')
+    place('refinery')
   }
   w.nodes = w.nodes.filter((n) => !reserved(w.sites, n))
   w.nodes.forEach((n, id) => (n.id = id))
@@ -115,7 +133,11 @@ export function closeGate(s, players, now) {
     !s.open ||
     now < s.closeAt ||
     players.some(
-      (p) => !p.dead && Math.abs(p.x - s.x) < 3.35 && Math.abs(p.z - s.z) < 3.6,
+      (p) =>
+        !p.dead &&
+        Math.abs(p.x - s.x) < 5.85 &&
+        p.z - s.z < 3.6 &&
+        p.z - s.z > -7.35,
     )
   )
     return false

@@ -44,6 +44,8 @@ export const wear = {
 export const builds = ['fire', 'kiln', 'bed']
 export const max = (id) =>
   wear[id] ||
+  (weapons[id] && !['bean', 'satchel', 'c4', 'spear'].includes(id)) ||
+  id === 'saw' ||
   ['tool', 'plan', 'hammer', 'axe', 'pick', 'drill'].includes(id) ||
   builds.includes(id)
     ? 1
@@ -60,7 +62,15 @@ export function protection(slots) {
     warm: gear.reduce(
       (a, id) =>
         a +
-        { coat: 42, helmet: 16, parka: 78, cap: 24, pants: 29, armor: 12 }[id],
+        {
+          bandit: 32,
+          coat: 42,
+          helmet: 16,
+          parka: 78,
+          cap: 24,
+          pants: 29,
+          armor: 12,
+        }[id],
       0,
     ),
     guard:
@@ -105,10 +115,10 @@ Object.assign(recipes, {
 export const tech = {
   axe: [1, 6],
   pick: [1, 6],
-  med: [2, 12, 'axe'],
-  helmet: [2, 12, 'pick'],
-  parka: [3, 20, 'med'],
-  drill: [3, 20, 'helmet'],
+  med: [2, 12],
+  helmet: [2, 12],
+  parka: [3, 20],
+  drill: [3, 20],
 }
 export const tools = ['tool', 'axe', 'pick', 'drill']
 export function tier(objects, p) {
@@ -145,3 +155,24 @@ Object.assign(names, {
   refinery: 'Нефтеперегонка',
   barrel: 'Нефтяная бочка',
 })
+import { blueprints, supplies, weapons } from './arsenal.js'
+for (const [id, [name, level, fee, parent, recipe]] of Object.entries(
+  blueprints,
+)) {
+  names[id] = name
+  recipes[id] = recipe
+  tech[id] = [level, fee, parent]
+}
+for (const [id, [name, recipe]] of Object.entries(supplies)) {
+  names[id] = name
+  recipes[id] = recipe
+}
+Object.assign(names, {
+  meat: 'Сырое мясо',
+  steak: 'Жаркое',
+  fat: 'Жир',
+  bone: 'Кость',
+  leather: 'Кожа',
+})
+wear.bandit = 24
+tools.push('saw', 'boneknife')

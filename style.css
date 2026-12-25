@@ -802,3 +802,120 @@ main {
     font-size: 18px;
   }
 }
+#panel article.deck:has(.branches) {
+  background: #171d19f5;
+  border: 1px solid #53614c;
+  border-radius: 4px;
+}
+#panel .branches {
+  overflow: auto;
+  display: block;
+  padding: 18px 12px;
+  background: radial-gradient(#78836726 1px, transparent 1px) 0 0/19px 19px;
+}
+.branches ul {
+  position: relative;
+  display: flex;
+  margin: 0 auto;
+  padding: 22px 0 0;
+  width: max-content;
+}
+.branches li {
+  list-style: none;
+  text-align: center;
+  position: relative;
+  padding: 22px 4px 0;
+}
+.branches li:before,
+.branches li:after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 22px;
+  border-top: 2px solid #8e9a6f;
+  right: 50%;
+}
+.branches li:after {
+  left: 50%;
+  border-left: 2px solid #8e9a6f;
+}
+.branches li:first-child:before,
+.branches li:last-child:after {
+  border-top: none;
+}
+.branches ul ul:before {
+  content: '';
+  position: absolute;
+  top: 0;
+  height: 22px;
+  left: 50%;
+  border-left: 2px solid #8e9a6f;
+}
+.branches > ul,
+.branches > ul > li {
+  padding-top: 0;
+}
+.branches > ul > li:before,
+.branches > ul > li:after {
+  display: none;
+}
+#panel .branches button {
+  width: 93px;
+  height: 80px;
+  padding: 3px;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+  align-items: center;
+  font-size: 12px;
+  background: #434b31;
+  border: 1px solid #b8c878;
+  border-radius: 2px;
+  color: #fff4cd;
+}
+.branches .pic {
+  font-size: 23px;
+}
+#panel .branches .locked {
+  background: #292f29;
+  border-color: #5b675c;
+  opacity: 0.73;
+}
+#panel .branches .done {
+  background: #205548;
+  color: #a6facc;
+  opacity: 1;
+  border-color: #49b494;
+}
+#panel .branches button:enabled:hover {
+  background: #67773f;
+  outline: 2px solid #dfe9a6;
+}
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+#panel .branches small {
+  position: static;
+  color: #dfdb9c;
+  font-size: 11px;
+}
+#rounds {
+  background: #121e1ae6;
+  border-left: 3px solid #e8ba6f;
+  padding: 8px 12px;
+  color: #ffefcf;
+  font-size: 13px;
+  margin: 0 auto 10px;
+  width: max-content;
+}
+#rounds:not([hidden]) + #title {
+  display: none;
+}
+.branches svg {
+  width: 37px;
+  height: 32px;
+}

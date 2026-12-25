@@ -92,7 +92,7 @@ export function learn(b, o, id, p) {
     return 'Чертёж недоступен'
   const [level, cost, parent] = tech[id],
     lab = o.kind === 'lab'
-  if (!lab && stations[o.kind] < level) return 'Недостаточный уровень верстака'
+  if (!lab && stations[o.kind] !== level) return 'Нужен верстак ' + level
   if (!lab && parent && !b.known.includes(parent))
     return 'Сначала изучи предмет «' + names[parent] + '»'
   const slots = structuredClone(b.slots)

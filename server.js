@@ -1,5 +1,7 @@
+import { battle } from './server/battle.js'
 import { siteCollision } from './client/sites.js'
 import { hitsCar } from './client/routes.js'
+import { weapons } from './client/arsenal.js'
 import { tools } from './client/items.js'
 import { building } from './server/building.js'
 import { blocked, floorAt } from './client/structure.js'
@@ -49,6 +51,7 @@ const online = new Map(),
   poses = () => Array.from(online.values(), (v) => v.p)
 const build = building(world, io, online)
 const join = camp(world, io, online, phase)
+const fight = battle(world, io, online, join, build)
 io.on('connection', (socket) => {
   const key = socket.handshake.auth?.key
   if (
@@ -85,6 +88,7 @@ io.on('connection', (socket) => {
   })
   join(socket, online.get(socket.id))
   build(socket, online.get(socket.id))
+  fight(socket, online.get(socket.id))
   let last = Date.now(),
     next = 0
   socket.on('move', (m) => {
@@ -136,6 +140,7 @@ io.on('connection', (socket) => {
     if (now < next || bag.dead || !tools.includes(bag.slots[p.slot]?.id)) return
     next = now + 380
     p.swing++
+    if (online.get(socket.id)?.melee()) return
     const hit = target(world.nodes, p)
     if (!hit) {
       state.combo = 0
@@ -147,10 +152,11 @@ io.on('connection', (socket) => {
     const reward = gather({ ...hit, n: preview }, combo, now)
     const held = bag.slots[p.slot].id
     if (
-      (held === 'axe' && reward.type === 'wood') ||
+      (['axe', 'saw'].includes(held) && reward.type === 'wood') ||
       (held === 'pick' && reward.type !== 'wood')
     )
       reward.amount += 3
+    if (held === 'saw' && reward.type === 'wood') reward.amount += 6
     if (held === 'drill' && reward.type !== 'wood') reward.amount += 7
     if (!add(copy, reward.type, reward.amount))
       return socket.emit('message', 'Освободи место в рюкзаке')
@@ -163,7 +169,13 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => online.delete(socket.id))
 })
 setInterval(() => {
-  if (online.size) io.emit('poses', poses())
+  if (online.size) {
+    for (const { p, key } of online.values()) {
+      const item = world.players[key].slots[p.slot]?.id
+      p.weapon = weapons[item] ? item : null
+    }
+    io.emit('poses', poses())
+  }
 }, 50)
 setInterval(() => {
   io.emit('clock', phase())
