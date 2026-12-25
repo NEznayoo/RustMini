@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RustMini · Остров приливов</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/three/three.module.js",
+          "three/addons/": "/addons/"
+        }
+      }
+    </script>
+    <script src="/socket.io/socket.io.js"></script>
+  </head>
+  <body>
+    <div id="hud" hidden>
+      <header><span id="place"></span><span id="online"></span></header>
+      <div id="compass"></div>
+      <div id="aim"></div>
+      <div id="target"></div>
+      <div id="notice"></div>
+      <footer>
+        <div id="title"></div>
+        <div id="belt"></div>
+      </footer>
+    </div>
+    <main>
+      <section>
+        <b
+          ><svg width="32" height="24" viewBox="0 0 32 24">
+            <path fill="#ff873f" d="M1 18 11 3l5 8 6-10 10 17zM1 21h31v3H1z" />
+          </svg>
+          RUSTMINI</b
+        >
+        <h1>Остров<br />приливов</h1>
+        <p>
+          Найди дерево или валун. Бей камнем по красному крестику или светящейся
+          точке, чтобы собрать больше ресурсов.
+        </p>
+        <button disabled>Подключение…</button>
+        <aside>
+          <kbd>WASD</kbd> движение　<kbd>Shift</kbd> бег　<kbd>C</kbd>
+          присед<br /><kbd>Space</kbd> прыжок　<kbd>ЛКМ</kbd> удар　<kbd
+            >1–6</kbd
+          >
+          пояс
+        </aside>
+      </section>
+    </main>
+    <script type="module" src="/client/main.js"></script>
+  </body>
+</html>

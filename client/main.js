@@ -1,0 +1,245 @@
+import * as T from 'three'
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js'
+import { island, part } from './island.js'
+import { move, avatar } from './player.js'
+import { draw } from './inventory.js'
+import { biome, height, day } from '../server/worldGen.js'
+import { target } from '../server/combat.js'
+const $ = (q) => document.querySelector(q),
+  button = $('button')
+const renderer = new T.WebGLRenderer({ antialias: true })
+document.body.append(renderer.domElement)
+const scene = new T.Scene(),
+  cam = new T.PerspectiveCamera(73, 1, 0.035, 400)
+scene.add(cam)
+function resize() {
+  renderer.setSize(innerWidth, innerHeight)
+  renderer.setPixelRatio(Math.min(1.65, devicePixelRatio))
+  cam.aspect = innerWidth / innerHeight
+  cam.updateProjectionMatrix()
+}
+resize()
+addEventListener('resize', resize)
+const controls = new PointerLockControls(cam, renderer.domElement)
+const tool = new T.Group()
+cam.add(tool)
+part(
+  tool,
+  new T.CapsuleGeometry(0.064, 0.21),
+  0xffb67d,
+  0,
+  -0.116,
+  0.045,
+).rotation.x = -0.65
+part(tool, new T.DodecahedronGeometry(0.147), 0x8094ac, 0, 0.048, 0).scale.set(
+  1.13,
+  0.85,
+  1,
+)
+const torch = new T.PointLight(0xffe6c6, 1.8, 5)
+cam.add(torch)
+const keys = new Set(),
+  others = new Map()
+let audio,
+  me,
+  bag,
+  nodes,
+  seed,
+  renderWorld,
+  phase,
+  peers = [],
+  strikeAt = -1000,
+  stepAt = 0,
+  sent = 0,
+  timer
+function sound(freq, duration, level = 0.05) {
+  if (!audio) return
+  const o = audio.createOscillator(),
+    v = audio.createGain(),
+    t = audio.currentTime
+  o.type = 'triangle'
+  o.frequency.value = freq
+  o.frequency.exponentialRampToValueAtTime(freq * 0.4, t + duration)
+  v.gain.setValueAtTime(level, t)
+  v.gain.exponentialRampToValueAtTime(0.001, t + duration)
+  o.connect(v).connect(audio.destination)
+  o.start()
+  o.stop(t + duration)
+}
+function notice(msg) {
+  $('#notice').textContent = msg
+  clearTimeout(timer)
+  timer = setTimeout(() => ($('#notice').textContent = ''), 1350)
+}
+function menu(active) {
+  $('main').hidden = active
+  $('#hud').hidden = !active
+  keys.clear()
+}
+button.onclick = () => {
+  if (!me) return location.reload()
+  audio ??= new AudioContext()
+  audio.resume()
+  controls.lock()
+}
+controls.addEventListener('lock', () => menu(true))
+controls.addEventListener('unlock', () => {
+  menu(false)
+  button.textContent = 'Продолжить'
+})
+addEventListener('blur', () => keys.clear())
+function select(i) {
+  me.slot = (i + 6) % 6
+  draw(bag, me.slot)
+}
+addEventListener('keydown', (e) => {
+  if (!controls.isLocked) return
+  if (/^Digit[1-6]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
+  keys.add(e.code)
+})
+addEventListener('keyup', (e) => keys.delete(e.code))
+addEventListener('wheel', (e) => {
+  if (controls.isLocked) select(me.slot + Math.sign(e.deltaY))
+})
+addEventListener('mousedown', (e) => {
+  if (
+    !me ||
+    !controls.isLocked ||
+    e.button !== 0 ||
+    performance.now() - strikeAt < 420
+  )
+    return
+  if (me.slot !== 0) return notice('Выбери ударный камень · 1')
+  strikeAt = performance.now()
+  sound(130, 0.11)
+  socket.emit('move', me)
+  socket.emit('strike')
+})
+function newKey() {
+  return (
+    'p' +
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('')
+  )
+}
+const key = localStorage.rustminiKey || newKey()
+localStorage.rustminiKey = key
+const socket = io({ auth: { key }, reconnection: false })
+function offline() {
+  me = null
+  controls.unlock()
+  menu(false)
+  button.disabled = false
+  button.textContent = 'Подключиться снова'
+}
+socket.on('connect_error', offline)
+socket.on('disconnect', (reason) => {
+  if (!me && reason === 'io server disconnect') {
+    socket.auth.key = newKey()
+    socket.connect()
+  } else offline()
+})
+socket.on('init', (data) => {
+  ;({ p: me, bag, nodes, seed, phase } = data)
+  renderWorld = island(scene, seed, nodes)
+  select(0)
+  button.disabled = false
+  button.textContent = 'Войти на остров →'
+})
+socket.on('poses', (list) => {
+  peers = list.filter((p) => p.id !== socket.id)
+  $('#online').textContent = 'В игре ' + list.length
+  for (const [id, a] of others)
+    if (!peers.some((p) => p.id === id)) {
+      scene.remove(a.root)
+      a.root.traverse((m) => m.geometry?.dispose())
+      others.delete(id)
+    }
+})
+socket.on('correct', (p) =>
+  Object.assign(me, { x: p.x, y: p.y, z: p.z, vy: 0 }),
+)
+socket.on('clock', (t) => (phase = t))
+socket.on('node', (n) => {
+  nodes[n.id] = n
+  scene.userData.refresh(n)
+})
+socket.on('reward', (r) => {
+  bag = r.bag
+  draw(bag, me.slot)
+  sound((r.type === 'wood' ? 310 : 630) * (1 + 0.18 * r.combo), 0.19, 0.13)
+  notice(
+    (r.final ? 'Финал!  ' : r.precise ? 'Точно ×' + r.combo + '  ' : '') +
+      '+' +
+      r.amount +
+      (r.type === 'wood' ? ' древесины' : ' камня'),
+  )
+})
+const clock = new T.Clock()
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, clock.getDelta())
+  if (!me) return
+  phase = (phase + dt / day) % 1
+  const playing = controls.isLocked
+  if (!playing) {
+    delete $('#hud').dataset.started
+    cam.position.set(13, 10, 75)
+    cam.lookAt(-14, 4, 43)
+  } else {
+    if (!$('#hud').dataset.started) {
+      cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ')
+      $('#hud').dataset.started = '1'
+    }
+    const walking = move(me, dt, keys, cam, nodes, seed)
+    if (walking && now > stepAt) {
+      sound(92, 0.09, 0.04)
+      stepAt = now + (keys.has('ShiftLeft') ? 250 : 390)
+    }
+    if (now - sent > 49) {
+      socket.emit('move', me)
+      sent = now
+    }
+    const h = height(me.x, me.z, seed),
+      mins = Math.floor(phase * 1440)
+    $('#place').textContent =
+      (h < 0 ? 'Вода' : biome(me.x, me.z, h)) +
+      '  ·  ' +
+      String(Math.floor(mins / 60)).padStart(2, '0') +
+      ':' +
+      String(mins % 60).padStart(2, '0')
+    const degrees = Math.round((-me.yaw * 180) / Math.PI + 360) % 360
+    $('#compass').textContent =
+      ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'][
+        Math.round(degrees / 45) % 8
+      ] +
+      '  ' +
+      degrees +
+      '°'
+    const hit = target(nodes, me)
+    $('#target').textContent = hit
+      ? (hit.n.type === 'wood' ? 'Дерево' : 'Валун') +
+        ' · ' +
+        hit.n.hp +
+        '/6 · ' +
+        (me.slot ? 'Нажми 1' : hit.precise ? 'В цель! ЛКМ' : 'ЛКМ')
+      : ''
+    const swing = Math.sin(Math.PI * Math.min(1, (now - strikeAt) / 360))
+    tool.position.set(
+      0.32 - 0.16 * swing,
+      -0.28 + 0.12 * swing + (walking ? 0.013 * Math.sin(now * 0.016) : 0),
+      -0.54 - 0.19 * swing,
+    )
+    tool.rotation.x = -swing
+  }
+  tool.visible = playing && me.slot === 0
+  for (const p of peers) {
+    if (!others.has(p.id)) {
+      const a = avatar(scene)
+      others.set(p.id, a)
+      a.update(p, dt, true)
+    } else others.get(p.id).update(p, dt)
+  }
+  renderWorld(me, phase, cam)
+  renderer.render(scene, cam)
+})
