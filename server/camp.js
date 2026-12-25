@@ -1,0 +1,234 @@
+import { random, height } from './worldGen.js'
+import { add, consume, profile, craft, swap } from './storage.js'
+import { builds, distance, protection } from '../client/items.js'
+import { randomUUID } from 'node:crypto'
+
+export function prepare(w) {
+  w.objects ??= []
+  for (const key of Object.keys(w.players))
+    w.players[key] = profile(w.players[key])
+  if (w.bushes) return
+  const rand = random(w.seed + 31)
+  w.bushes = []
+  for (let i = 0; i < 270; i++) {
+    const x = [-1.6, -2.8, 1.3][i] ?? rand() * 168 - 84,
+      z = [54.6, 57.4, 58][i] ?? rand() * 168 - 84
+    const y = height(x, z, w.seed)
+    if (y > 0.7 && !w.nodes.some((n) => distance({ x, z }, n) < 1.5))
+      w.bushes.push({ id: 'b' + i, x, y, z, kind: 'bush', until: 0 })
+  }
+}
+export function processStation(o) {
+  if (!o.lit) return false
+  if (!o.burn) {
+    if (!o.fuel) {
+      o.lit = false
+      return true
+    }
+    o.fuel--
+    o.burn = 12
+  }
+  o.burn--
+  if (o.input && ++o.progress >= 6) {
+    o.progress = 0
+    o.input--
+    o.output++
+  }
+  if (!o.burn && !o.fuel) o.lit = false
+  return true
+}
+export function camp(w, io, online, phase) {
+  prepare(w)
+  const view = ({ owner, ...o }, key) => ({ ...o, mine: owner === key })
+  function snapshot(socket, key) {
+    socket.emit('camp', {
+      objects: w.objects.map((o) => view(o, key)),
+      bushes: w.bushes,
+      now: Date.now(),
+    })
+  }
+  function changed(o) {
+    for (const [id, v] of online) io.to(id).emit('object', view(o, v.key))
+  }
+  function create(kind, pos, key, extra = {}) {
+    const obj = {
+      kind,
+      id: randomUUID(),
+      x: pos.x,
+      y: pos.y,
+      z: pos.z,
+      owner: key,
+      ...extra,
+    }
+    w.objects.push(obj)
+    changed(obj)
+    return obj
+  }
+  function sync(v) {
+    const b = w.players[v.key]
+    v.p.gear = b.slots.slice(24).map((s) => s?.id)
+    v.p.dead = b.dead
+    io.to(v.p.id).emit('bag', b)
+  }
+  function die(v) {
+    const b = w.players[v.key],
+      p = v.p
+    if (b.dead) return
+    b.hp = 0
+    b.dead = true
+    const loot = b.slots.filter((s) => s && s.id !== 'tool')
+    if (loot.length) create('pack', p, v.key, { loot })
+    b.slots = profile().slots
+    sync(v)
+  }
+  function connect(socket, v) {
+    const { key, p } = v,
+      b = w.players[key]
+    snapshot(socket, key)
+    sync(v)
+    const fail = (msg = 'Действие недоступно') => socket.emit('message', msg)
+    socket.on('action', (a) => {
+      if (!a || typeof a !== 'object') return
+      const { op, id, i } = a,
+        now = Date.now(),
+        o = w.objects.find((o) => o.id === id)
+      const slots = b.slots
+      if (b.dead) {
+        if (op !== 'spawn') return
+        if (id && (o?.kind !== 'bed' || o.owner !== key || o.ready > now))
+          return fail('Спальник недоступен')
+        if (o) {
+          o.ready = now + 300000
+          changed(o)
+        }
+        const x = o?.x ?? 0,
+          z = o?.z ?? 56
+        Object.assign(p, { x, z, y: height(x, z, w.seed), low: false, slot: 0 })
+        Object.assign(b, { hp: 100, food: 80, water: 80, dead: false })
+        socket.emit('spawn', p)
+        sync(v)
+        return
+      }
+      if (op === 'giveUp') return die(v)
+      if (op === 'move') {
+        if (!swap(slots, i, a.to, a.half))
+          return fail('Нет места или неподходящий слот')
+      } else if (op === 'craft') {
+        if (!craft(b, id)) return fail('Проверь материалы и свободное место')
+      } else if (op === 'pick') {
+        const plant = w.bushes.find((t) => t.id === id)
+        if (!plant || plant.until || distance(plant, p) > 2.8) return fail()
+        const copy = structuredClone(slots)
+        if (!add(copy, 'cloth', 6) || !add(copy, 'berry', 3))
+          return fail('Рюкзак полон')
+        b.slots = copy
+        plant.until = now + 65000
+        io.emit('plant', plant)
+        socket.emit('message', '+6 ткани  ·  +3 ягоды')
+      } else if (op === 'use') {
+        if (!Number.isInteger(i) || i < 0 || i >= 24 || !slots[i]) return
+        const item = slots[i].id
+        if (builds.includes(item)) {
+          const x = p.x - 1.8 * Math.sin(p.yaw),
+            z = p.z - 1.8 * Math.cos(p.yaw),
+            y = height(x, z, w.seed)
+          if (
+            y < 0.3 ||
+            Math.abs(p.y - y) > 1 ||
+            [...w.nodes, ...w.objects].some((n) => distance(n, { x, z }) < 1.34)
+          )
+            return fail('Нужна свободная суша впереди')
+          create(
+            item,
+            { x, y, z },
+            key,
+            item === 'bed'
+              ? { ready: 0 }
+              : {
+                  fuel: 0,
+                  burn: 0,
+                  input: 0,
+                  output: 0,
+                  lit: false,
+                  progress: 0,
+                },
+          )
+        } else if (['berry', 'meal', 'bandage'].includes(item)) {
+          const food = item === 'meal' ? 35 : item === 'berry' ? 12 : 0
+          b.food = Math.min(100, b.food + food)
+          b.water = Math.min(100, b.water + (food ? 18 : 0))
+          b.hp = Math.min(100, b.hp + (food ? food * 0.4 : 30))
+        } else return fail('Этот материал нужен для крафта')
+        if (!--slots[i].qty) slots[i] = null
+      } else {
+        if (!o || distance(p, o) > 3.2) return fail('Подойди ближе')
+        if (o.kind === 'bed') {
+          const friend = online.get(a.friend)
+          if (op !== 'gift' || o.owner !== key || !friend || friend === v)
+            return fail()
+          o.owner = friend.key
+          io.to(friend.p.id).emit('message', 'Тебе передали спальник')
+        } else if (o.kind === 'pack') {
+          if (op !== 'take') return
+          o.loot = o.loot.filter((s) => !add(slots, s.id, s.qty))
+          if (!o.loot.length) {
+            w.objects.splice(w.objects.indexOf(o), 1)
+            io.emit('remove', id)
+            return sync(v)
+          }
+        } else {
+          const kiln = o.kind === 'kiln'
+          if (op === 'fuel' || op === 'input') {
+            const item = op === 'fuel' ? 'wood' : kiln ? 'ore' : 'berry'
+            if (!consume(slots, item, 1)) return fail('Нет материала')
+            o[op]++
+          } else if (op === 'toggle') {
+            if (!o.lit && !o.burn && !o.fuel) return fail('Добавь древесину')
+            o.lit = !o.lit
+          } else if (op === 'take') {
+            if (!o.output || !add(slots, kiln ? 'metal' : 'meal', o.output))
+              return fail('Нет готовых предметов или места')
+            o.output = 0
+          } else return
+        }
+        changed(o)
+      }
+      sync(v)
+    })
+  }
+  setInterval(() => {
+    const now = Date.now()
+    for (const b of w.bushes)
+      if (b.until && b.until <= now) {
+        b.until = 0
+        io.emit('plant', b)
+      }
+    for (const o of w.objects) if (processStation(o)) changed(o)
+    for (const v of online.values()) {
+      const { p, key } = v,
+        b = w.players[key]
+      if (b.dead) continue
+      const gear = protection(b.slots)
+      const cozy = w.objects.some(
+        (o) => o.kind === 'fire' && o.lit && distance(o, p) < 4,
+      )
+      const cold =
+        (p.z < -22 ? 40 : 0) +
+        (phase() < 0.25 || phase() > 0.75 ? 25 : 0) +
+        (p.y < 0 ? 55 : 0)
+      b.cold = cozy ? 0 : Math.max(0, cold - gear.warm)
+      b.cozy = cozy
+      b.food = Math.max(0, b.food - 0.1)
+      b.water = Math.max(0, b.water - 0.14)
+      const burn = w.objects.some((o) => o.lit && distance(o, p) < 0.65)
+      const loss =
+        (burn ? 7 * (1 - gear.guard / 100) : 0) +
+        b.cold * 0.012 +
+        (!b.water || !b.food ? 1 : 0)
+      b.hp = Math.min(100, b.hp + (loss ? -loss : cozy ? 0.6 : 0))
+      if (b.hp <= 0) die(v)
+      else sync(v)
+    }
+  }, 1000)
+  return connect
+}

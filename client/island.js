@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { height, biome, random } from '../server/worldGen.js'
-import { marker } from '../server/combat.js'
+import { marker, visible } from '../server/combat.js'
 const materials = new Map()
 export function plastic(color) {
   if (!materials.has(color))
@@ -231,10 +231,11 @@ export function island(scene, seed, nodes) {
     waves.position.x = Math.sin(time * 650) * 1.8
     for (const n of nodes) {
       const g = marks[n.id]
-      g.visible = !n.until && Math.hypot(n.x - p.x, n.z - p.z) < 4.4
+      g.visible =
+        visible(n, p) && !n.until && Math.hypot(n.x - p.x, n.z - p.z) < 4.4
       if (!g.visible) continue
-      g.position.copy(marker(n, p))
-      g.lookAt(cam.position)
+      g.position.copy(marker(n))
+      g.rotation.y = n.angle
     }
   }
 }

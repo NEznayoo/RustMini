@@ -61,12 +61,31 @@ export function avatar(scene) {
       )
       limbs.push(joint)
     }
+  const hat = part(head, new T.SphereGeometry(0.26), 0x28a899, 0, 0.14, 0)
+  hat.scale.y = 0.57
+  const coat = part(body, new T.CapsuleGeometry(0.262, 0.36), 0x227e73, 0, 1, 0)
+  const armor = part(
+    body,
+    new T.BoxGeometry(0.54, 0.55, 0.49),
+    0x536279,
+    0,
+    1,
+    0,
+  )
+  const legs = [1, 3].map((i) =>
+    part(limbs[i], new T.CapsuleGeometry(0.117, 0.4), 0x309d82, 0, -0.31, 0),
+  )
   let last,
     attack = 0,
     walk = 0
   return {
     root,
     update(p, dt, init = false) {
+      root.visible = !p.dead
+      hat.visible = !!p.gear?.[0]
+      coat.visible = p.gear?.[1] === 'coat'
+      armor.visible = p.gear?.[1] === 'armor'
+      legs.forEach((m) => (m.visible = !!p.gear?.[2]))
       const dest = new T.Vector3(p.x, p.y, p.z)
       if (init) root.position.copy(dest)
       const moving = dest.distanceTo(root.position) > 0.045

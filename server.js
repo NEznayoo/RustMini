@@ -1,3 +1,5 @@
+import { camp, prepare } from './server/camp.js'
+import { add, profile } from './server/storage.js'
 import express from 'express'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
@@ -25,6 +27,7 @@ const file = process.env.SAVE_FILE || root + 'world_save.json'
 const world = fs.existsSync(file)
   ? JSON.parse(fs.readFileSync(file, 'utf8'))
   : generate(Math.floor(Math.random() * 1e8))
+prepare(world)
 const started = Date.now(),
   phase = () => (world.phase + (Date.now() - started) / day) % 1
 function save() {
@@ -40,6 +43,7 @@ for (const signal of ['SIGINT', 'SIGTERM'])
   })
 const online = new Map(),
   poses = () => Array.from(online.values(), (v) => v.p)
+const join = camp(world, io, online, phase)
 io.on('connection', (socket) => {
   const key = socket.handshake.auth?.key
   if (
@@ -48,7 +52,7 @@ io.on('connection', (socket) => {
     [...online.values()].some((v) => v.key === key)
   )
     return socket.disconnect(true)
-  const bag = (world.players[key] ??= { wood: 0, stone: 0 })
+  const bag = (world.players[key] ??= profile())
   const x = [0, -1.3, 1.3, -2.6, 2.6][online.size % 5]
   const p = {
     id: socket.id,
@@ -70,10 +74,16 @@ io.on('connection', (socket) => {
     p,
     bag,
   })
+  join(socket, online.get(socket.id))
   let last = Date.now(),
     next = 0
   socket.on('move', (m) => {
-    if (!m || ![m.x, m.y, m.z, m.yaw, m.pitch].every(Number.isFinite)) return
+    if (
+      bag.dead ||
+      !m ||
+      ![m.x, m.y, m.z, m.yaw, m.pitch].every(Number.isFinite)
+    )
+      return
     const now = Date.now(),
       ground = height(m.x, m.z, world.seed)
     if (
@@ -100,7 +110,7 @@ io.on('connection', (socket) => {
   })
   socket.on('strike', () => {
     const now = Date.now()
-    if (now < next || p.slot !== 0) return
+    if (now < next || bag.dead || bag.slots[p.slot]?.id !== 'tool') return
     next = now + 380
     p.swing++
     const hit = target(world.nodes, p)
@@ -108,8 +118,18 @@ io.on('connection', (socket) => {
       state.combo = 0
       return
     }
-    const reward = gather(hit, state, now)
-    bag[reward.type] += reward.amount
+    const copy = structuredClone(bag.slots)
+    const preview = { ...hit.n }
+    const combo = { ...state }
+    const reward = gather({ ...hit, n: preview }, combo, now)
+    if (
+      !add(copy, reward.type, reward.amount) ||
+      (reward.type === 'stone' && !add(copy, 'ore', 1))
+    )
+      return socket.emit('message', 'Освободи место в рюкзаке')
+    Object.assign(hit.n, preview)
+    Object.assign(state, combo)
+    bag.slots = copy
     socket.emit('reward', { ...reward, bag })
     io.emit('node', hit.n)
   })

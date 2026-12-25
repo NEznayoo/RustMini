@@ -2,7 +2,9 @@ import * as T from 'three'
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js'
 import { island, part } from './island.js'
 import { move, avatar } from './player.js'
-import { draw } from './inventory.js'
+import { campScene } from './camp.js'
+import { names, builds } from './items.js'
+import { draw, panel } from './inventory.js'
 import { biome, height, day } from '../server/worldGen.js'
 import { target } from '../server/combat.js'
 const $ = (q) => document.querySelector(q),
@@ -67,9 +69,9 @@ function sound(freq, duration, level = 0.05) {
   o.stop(t + duration)
 }
 function notice(msg) {
-  $('#notice').textContent = msg
+  $('#toast').textContent = msg
   clearTimeout(timer)
-  timer = setTimeout(() => ($('#notice').textContent = ''), 1350)
+  timer = setTimeout(() => ($('#toast').textContent = ''), 1350)
 }
 function menu(active) {
   $('main').hidden = active
@@ -84,6 +86,8 @@ button.onclick = () => {
 }
 controls.addEventListener('lock', () => menu(true))
 controls.addEventListener('unlock', () => {
+  keys.clear()
+  if (ui.active()) return
   menu(false)
   button.textContent = 'Продолжить'
 })
@@ -93,7 +97,21 @@ function select(i) {
   draw(bag, me.slot)
 }
 addEventListener('keydown', (e) => {
-  if (!controls.isLocked) return
+  if (!me || bag.dead) return
+  if (e.code === 'Tab' || (ui.active() && e.code === 'Escape')) {
+    e.preventDefault()
+    if (!e.repeat) {
+      if (ui.active()) ui.close()
+      else if (controls.isLocked) ui.open()
+    }
+    return
+  }
+  if (!controls.isLocked || ui.active()) return
+  if (e.code === 'KeyE' && !e.repeat) {
+    socket.emit('move', me)
+    ui.interact()
+    return
+  }
   if (/^Digit[1-6]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
   keys.add(e.code)
 })
@@ -109,7 +127,15 @@ addEventListener('mousedown', (e) => {
     performance.now() - strikeAt < 420
   )
     return
-  if (me.slot !== 0) return notice('Выбери ударный камень · 1')
+  if (ui.active() || bag.dead) return
+  const item = bag.slots[me.slot]?.id
+  if (item !== 'tool') {
+    if (builds.includes(item) || ['berry', 'meal', 'bandage'].includes(item)) {
+      socket.emit('move', me)
+      socket.emit('action', { op: 'use', i: me.slot })
+    } else notice('Выбери ударный камень на поясе')
+    return
+  }
   strikeAt = performance.now()
   sound(130, 0.11)
   socket.emit('move', me)
@@ -126,7 +152,22 @@ function newKey() {
 const key = localStorage.rustminiKey || newKey()
 localStorage.rustminiKey = key
 const socket = io({ auth: { key }, reconnection: false })
+const ui = panel(socket, controls, () => ({ me, bag, seed, peers }), notice)
+const campUpdate = campScene(scene, ui.objects)
+socket.on('bag', (b) => {
+  bag = b
+  draw(b, me.slot)
+  if (b.dead && !ui.active()) ui.open('dead')
+  else ui.render()
+})
+socket.on('spawn', (p) => {
+  Object.assign(me, p, { vy: 0 })
+  ui.reset()
+  menu(false)
+  button.textContent = 'Продолжить'
+})
 function offline() {
+  ui.reset()
   me = null
   controls.unlock()
   menu(false)
@@ -173,7 +214,7 @@ socket.on('reward', (r) => {
     (r.final ? 'Финал!  ' : r.precise ? 'Точно ×' + r.combo + '  ' : '') +
       '+' +
       r.amount +
-      (r.type === 'wood' ? ' древесины' : ' камня'),
+      (r.type === 'wood' ? ' древесины' : ' камня · +1 руда'),
   )
 })
 const clock = new T.Clock()
@@ -181,11 +222,14 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, clock.getDelta())
   if (!me) return
   phase = (phase + dt / day) % 1
-  const playing = controls.isLocked
+  if (ui.active()) return
+  const playing = controls.isLocked && !ui.active() && !bag.dead
   if (!playing) {
     delete $('#hud').dataset.started
-    cam.position.set(13, 10, 75)
-    cam.lookAt(-14, 4, 43)
+    if (!ui.active()) {
+      cam.position.set(13, 10, 75)
+      cam.lookAt(-14, 4, 43)
+    }
   } else {
     if (!$('#hud').dataset.started) {
       cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ')
@@ -216,14 +260,37 @@ renderer.setAnimationLoop((now) => {
       '  ' +
       degrees +
       '°'
-    const hit = target(nodes, me)
+    const hit = target(nodes, me),
+      near = ui.near()
+    $('#stats').innerHTML =
+      '♥ ' +
+      Math.ceil(bag.hp) +
+      ' · Еда ' +
+      Math.ceil(bag.food) +
+      ' · Вода ' +
+      Math.ceil(bag.water) +
+      '<br>' +
+      (bag.cozy
+        ? 'Уют у костра'
+        : bag.cold
+          ? 'Холод ' + bag.cold
+          : 'Tab · Снаряжение')
     $('#target').textContent = hit
       ? (hit.n.type === 'wood' ? 'Дерево' : 'Валун') +
         ' · ' +
         hit.n.hp +
         '/6 · ' +
-        (me.slot ? 'Нажми 1' : hit.precise ? 'В цель! ЛКМ' : 'ЛКМ')
+        (bag.slots[me.slot]?.id !== 'tool'
+          ? 'Нужен инструмент'
+          : hit.precise
+            ? 'В цель! ЛКМ'
+            : 'ЛКМ')
       : ''
+    if (near)
+      $('#target').textContent +=
+        (hit ? '  /  ' : '') +
+        'E · ' +
+        (near.kind === 'bush' ? 'Собрать куст' : names[near.kind])
     const swing = Math.sin(Math.PI * Math.min(1, (now - strikeAt) / 360))
     tool.position.set(
       0.32 - 0.16 * swing,
@@ -232,7 +299,7 @@ renderer.setAnimationLoop((now) => {
     )
     tool.rotation.x = -swing
   }
-  tool.visible = playing && me.slot === 0
+  tool.visible = playing && bag.slots[me.slot]?.id === 'tool'
   for (const p of peers) {
     if (!others.has(p.id)) {
       const a = avatar(scene)
@@ -240,6 +307,7 @@ renderer.setAnimationLoop((now) => {
       a.update(p, dt, true)
     } else others.get(p.id).update(p, dt)
   }
+  campUpdate(me, now)
   renderWorld(me, phase, cam)
   renderer.render(scene, cam)
 })
