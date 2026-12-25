@@ -125,7 +125,7 @@ function model(o, ghost) {
   g.rotation.y = o.a
   return g
 }
-export function builder(scene, cam, socket, get, notice) {
+export function builder(scene, cam, socket, get, notice, controls) {
   const parts = [],
     roots = [],
     ray = new T.Raycaster(),
@@ -139,6 +139,76 @@ export function builder(scene, cam, socket, get, notice) {
     focus,
     pin = null,
     last
+  const wheel = document.createElement('div')
+  wheel.id = 'pieceWheel'
+  wheel.hidden = true
+  document.querySelector('#hud').append(wheel)
+  let dx = 0,
+    dy = 0,
+    choice = -1
+  const circle = Math.PI * 2
+  wheel.innerHTML =
+    choices
+      .map((id, i) => {
+        const a = (i / choices.length) * circle
+        return (
+          '<div style="left:' +
+          (50 + 42 * Math.sin(a)) +
+          '%;top:' +
+          (50 - 42 * Math.cos(a)) +
+          '%">' +
+          pieces[id][0] +
+          '</div>'
+        )
+      })
+      .join('') + '<output></output>'
+  function highlight() {
+    const id = choices[choice < 0 ? index : choice],
+      piece = pieces[id]
+    choices.forEach((v, i) =>
+      wheel.children[i].classList.toggle('picked', i === choice),
+    )
+    wheel.lastChild.innerText =
+      piece[0] +
+      '\n' +
+      names[piece[2] || 'wood'] +
+      ' × ' +
+      piece[1] +
+      '\nОтпусти ПКМ'
+  }
+  function finish(ok) {
+    if (wheel.hidden) return
+    if (ok && choice >= 0) index = choice
+    controls.enabled = true
+    wheel.hidden = true
+  }
+  document.addEventListener(
+    'mousemove',
+    (e) => {
+      if (wheel.hidden) return
+      e.stopImmediatePropagation()
+      dx += e.movementX
+      dy += e.movementY
+      const len = Math.hypot(dx, dy)
+      if (len > 110) {
+        dx *= 110 / len
+        dy *= 110 / len
+      }
+      choice =
+        len < 10
+          ? -1
+          : Math.round(
+              (Math.atan2(dx, -dy) / circle) * choices.length + choices.length,
+            ) % choices.length
+      highlight()
+    },
+    true,
+  )
+  addEventListener('mouseup', (e) => {
+    if (e.button === 2) finish(true)
+  })
+  addEventListener('blur', () => finish(false))
+  controls.addEventListener('unlock', () => finish(false))
   socket.on('parts', (list) => {
     parts.splice(0, parts.length, ...list)
     for (const g of roots) scene.remove(g)
@@ -184,7 +254,7 @@ export function builder(scene, cam, socket, get, notice) {
         r = (r + 1) % 4
         return true
       }
-      if (k === 'KeyQ') {
+      if (k === 'KeyT') {
         index = (index + 1) % choices.length
         return true
       }
@@ -217,12 +287,12 @@ export function builder(scene, cam, socket, get, notice) {
       }
     }
     if (focus.kind === 'tc') {
-      const item = { KeyZ: 'wood', KeyC: 'stone', KeyV: 'metal', KeyB: 'hq' }[k]
+      const item = { KeyZ: 'wood', KeyN: 'stone', KeyV: 'metal', KeyB: 'hq' }[k]
       if (item) {
         send('deposit', { item })
         return true
       }
-      if (k === 'KeyG') {
+      if (k === 'KeyH') {
         const nearest = get()
           .peers.filter((v) => !v.dead)
           .sort((a, b) => distance(a, focus) - distance(b, focus))[0]
@@ -237,8 +307,13 @@ export function builder(scene, cam, socket, get, notice) {
   function click(right) {
     if (pin) return true
     if (held() === 'plan') {
-      if (right) index = (index + 1) % choices.length
-      else send('place', { kind: choices[index], r })
+      if (right) {
+        controls.enabled = false
+        wheel.hidden = false
+        dx = dy = 0
+        choice = -1
+        highlight()
+      } else send('place', { kind: choices[index], r })
       return true
     }
     if (held() === 'hammer' && focus) {
@@ -255,6 +330,7 @@ export function builder(scene, cam, socket, get, notice) {
       pin = null
       return
     }
+    if (!wheel.hidden) return
     cam.updateMatrixWorld()
     for (const root of roots) root.updateMatrixWorld()
     ray.setFromCamera({ x: 0, y: 0 }, cam)
@@ -310,7 +386,7 @@ export function builder(scene, cam, socket, get, notice) {
             : o
               ? 'Нельзя поставить'
               : 'Нужна свободная опора'),
-        'Q / ПКМ — деталь · R — поворот',
+        'T / ПКМ — деталь · R — поворот',
       )
     } else if (focus) {
       const o = focus,
@@ -340,7 +416,7 @@ export function builder(scene, cam, socket, get, notice) {
           o.authorized
             ? 'Z дерево ' +
                 s.wood +
-                ' · C камень ' +
+                ' · N камень ' +
                 s.stone +
                 ' · V металл ' +
                 s.metal +
@@ -361,7 +437,7 @@ export function builder(scene, cam, socket, get, notice) {
           )
         }
         if (o.mine)
-          lines.push('G — разрешить ближайшему · Shift+G — отозвать всем')
+          lines.push('H — разрешить ближайшему · Shift+H — отозвать всем')
       }
       if (held() === 'hammer')
         lines.push(
@@ -377,5 +453,12 @@ export function builder(scene, cam, socket, get, notice) {
     label.hidden = !lines.length
     label.textContent = lines.join('\n')
   }
-  return { parts, update, key, click, typing: () => !!pin }
+  return {
+    parts,
+    update,
+    key,
+    click,
+    choosing: () => !wheel.hidden,
+    typing: () => !!pin,
+  }
 }

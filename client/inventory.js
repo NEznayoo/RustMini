@@ -5,6 +5,11 @@ const art = [
 ]
 import {
   names,
+  tech,
+  tier,
+  stations,
+  required,
+  restriction,
   recipes,
   wear,
   builds,
@@ -15,6 +20,18 @@ import {
 import { height, biome, scale } from '../server/worldGen.js'
 const $ = (q) => document.querySelector(q)
 const icons = {
+  scrap: '⚙️',
+  cache: '📦',
+  bench1: '🛠️',
+  bench2: '🛠️',
+  bench3: '🛠️',
+  lab: '🔬',
+  axe: '🪓',
+  pick: '⛏️',
+  med: '🧰',
+  helmet: '⛑️',
+  parka: '🧥',
+  drill: '🔧',
   plan: '📐',
   hammer: '🔨',
   hq: '💠',
@@ -108,6 +125,7 @@ export function panel(socket, controls, get, notice) {
     offset = 0
   const objects = new Map()
   function close() {
+    drag = null
     if (get().bag?.dead) return
     mode = ''
     ui.hidden = true
@@ -116,6 +134,7 @@ export function panel(socket, controls, get, notice) {
     controls.lock()
   }
   function open(next = 'items') {
+    drag = null
     mode = next
     selected = null
     last = ''
@@ -127,18 +146,26 @@ export function panel(socket, controls, get, notice) {
   }
   function near() {
     const p = get().me
+    const score = (o) => {
+      const d = distance(p, o)
+      const alignment =
+        -((o.x - p.x) * Math.sin(p.yaw) + (o.z - p.z) * Math.cos(p.yaw)) /
+        Math.max(0.15, d)
+      return d - 1.6 * alignment
+    }
     return [...objects.values()]
       .filter(
         (o) =>
           !o.covered &&
           !o.until &&
-          distance(p, o) < (o.kind === 'bush' ? 2.75 : 3.1),
+          Math.hypot(p.x - o.x, p.z - o.z, p.y - o.y) <
+            (o.kind === 'bush' ? 2.75 : 3),
       )
-      .sort((a, b) => distance(a, p) - distance(b, p))[0]
+      .sort((a, b) => score(a) - score(b))[0]
   }
   function interact() {
     const o = near()
-    if (!o) return open()
+    if (!o) return notice('Подойди к объекту и наведи на него взгляд')
     if (o.kind === 'bush') send('pick', { id: o.id })
     else open(o.id)
   }
@@ -146,13 +173,21 @@ export function panel(socket, controls, get, notice) {
     if (!mode) return
     const { bag: b, me: p, seed, peers } = get()
     if (!b || !p) return
-    const obj = objects.get(mode)
+    const obj = objects.get(mode),
+      level = tier(objects.values(), p)
+    if (b.dead) drag = null
     const beds = [...objects.values()].filter((o) => o.kind === 'bed' && o.mine)
     const remaining = (o) =>
       Math.max(0, Math.ceil((o.ready - Date.now() - offset) / 1000))
     const token = JSON.stringify([
       mode,
       selected,
+      level,
+      b.known,
+      b.dead,
+      mode === 'map' &&
+        [...objects.values()].filter((o) => o.kind === 'cache' && !o.until)
+          .length,
       b.slots,
       obj,
       peers.map((v) => v.id),
@@ -187,7 +222,7 @@ export function panel(socket, controls, get, notice) {
           )
           .join('') +
         '</div></div></article>'
-      map(seed, beds, p)
+      map(seed, beds, b.death || p)
       $('#map').onclick = (e) => {
         const x = (e.offsetX * 200) / e.target.clientWidth - 100,
           z = (e.offsetY * 200) / e.target.clientHeight - 100
@@ -200,13 +235,179 @@ export function panel(socket, controls, get, notice) {
       }
       return
     }
+    const nav =
+      '<div class="top tabs">' +
+      [
+        ['items', 'Инвентарь · Tab'],
+        ['craft', 'Крафт · Q'],
+        ['map', 'Карта · G'],
+      ]
+        .map(([key, title]) =>
+          btn(
+            key,
+            title,
+            'class="' +
+              (mode === key || (obj && key === 'items') ? 'current' : '') +
+              '"',
+          ),
+        )
+        .join('') +
+      '<span>⚙ ' +
+      count(b.slots, 'scrap') +
+      ' скрапа</span>' +
+      btn('close', 'Закрыть ×') +
+      '</div>'
+    const show = (html) => {
+      const sc = $('.book')?.scrollTop || 0,
+        ss = $('.side')?.scrollTop || 0
+      ui.innerHTML = '<article class="deck">' + nav + html + '</article>'
+      if ($('.book')) $('.book').scrollTop = sc
+      if ($('.side')) $('.side').scrollTop = ss
+    }
+    if (mode === 'map') {
+      show(
+        '<div class="resp"><canvas width="200" height="200" id="map"></canvas><div><h2>Остров приливов</h2><p>Сид ' +
+          seed +
+          ' · ' +
+          Math.round(200 * scale) +
+          ' м</p><p>Красная точка — ты<br>Номера — твои спальники<br>Оранжевые метки — контейнеры</p></div></div>',
+      )
+      map(seed, beds, p)
+      const ctx = $('#map').getContext('2d')
+      ctx.fillStyle = '#ff912d'
+      for (const o of objects.values())
+        if (o.kind === 'cache' && !o.until)
+          ctx.fillRect(o.x / scale + 99, o.z / scale + 99, 2, 2)
+      return
+    }
+    const notes = {
+      axe: 'Дополнительно 3 дерева за удар',
+      pick: 'Дополнительно 3 камня или руды',
+      med: 'Восстанавливает 65 здоровья',
+      helmet: 'Усиленная защита головы',
+      parka: 'Тепло +78',
+      drill: 'Дополнительно 7 камня или руды',
+      tool: 'Ударь по дереву или валуну, затем целься по меткам.',
+      scrap: 'Для верстаков и изучения чертежей.',
+      ore: 'Переплавь в печи с древесиной.',
+      plan: 'ПКМ — деталь · R — поворот · ЛКМ — установка',
+      hammer: 'ЛКМ — улучшить · ПКМ — ремонт',
+      lab: 'Изучение образца за половину цены.',
+    }
+    if (mode === 'craft') {
+      let book = '<div class="book">'
+      for (const [group, ids] of [
+        ['Мастерская', ['bench1', 'bench2', 'bench3', 'lab']],
+        [
+          'Лагерь и строительство',
+          ['plan', 'hammer', 'fire', 'bed', 'kiln', 'hq'],
+        ],
+        ['Снаряжение', ['bandage', 'cap', 'coat', 'pants', 'armor']],
+        ['Чертежи', Object.keys(tech)],
+      ]) {
+        book += '<h3>' + group + '</h3><div class="catalog">'
+        for (const id of ids) {
+          const req = Object.entries(recipes[id]),
+            reason = restriction(b, id, level)
+          const needs = req
+            .map(
+              ([k, n]) =>
+                '<span class="' +
+                (count(b.slots, k) >= n ? 'good' : '') +
+                '">' +
+                names[k] +
+                ' ' +
+                count(b.slots, k) +
+                '/' +
+                n +
+                '</span>',
+            )
+            .join(' · ')
+          book += btn(
+            'craft',
+            icon(id) +
+              '<div>' +
+              names[id] +
+              '<em>' +
+              needs +
+              '</em><em>' +
+              (reason ||
+                (required(id) ? 'Верстак ' + required(id) : 'Вручную')) +
+              '</em></div>',
+            'data-id="' + id + '"',
+            !!reason || req.some(([k, n]) => count(b.slots, k) < n),
+          )
+        }
+        book += '</div>'
+      }
+      show(
+        '<div class="bookTitle"><h2>Создание предметов</h2><span>' +
+          (level ? 'Верстак ' + level + ' рядом' : 'Без верстака') +
+          ' · Изучено ' +
+          b.known.length +
+          '/' +
+          Object.keys(tech).length +
+          '</span></div>' +
+          book +
+          '</div>',
+      )
+      return
+    }
     const s = b.slots[selected],
       g = protection(b.slots)
     let side = ''
     if (obj) {
       const kiln = obj.kind === 'kiln'
       side = '<h3>' + names[obj.kind] + '</h3>'
-      if (obj.kind === 'pack')
+      if (Object.hasOwn(stations, obj.kind)) {
+        const lab = obj.kind === 'lab'
+        side +=
+          '<em>' +
+          (lab
+            ? 'Образец и скрап будут потрачены. Уровень верстака нужен для крафта.'
+            : 'Изучи чертежи по порядку. Уровень верстака ' +
+              stations[obj.kind]) +
+          '</em>'
+        for (const id of ['axe', 'med', 'parka', 'pick', 'helmet', 'drill']) {
+          const [lv, fee, parent] = tech[id]
+          if (!lab && !parent)
+            side +=
+              '<h3>' +
+              (id === 'axe' ? 'Полевое снаряжение' : 'Горное дело') +
+              '</h3>'
+          const known = b.known.includes(id),
+            price = lab ? fee / 2 : fee
+          const reason = known
+            ? 'Изучено'
+            : lab && !count(b.slots, id)
+              ? 'Нужен образец'
+              : !lab && lv > stations[obj.kind]
+                ? 'Верстак ' + lv
+                : !lab && parent && !b.known.includes(parent)
+                  ? 'Сначала ' + names[parent]
+                  : ''
+          side += btn(
+            'learn',
+            icon(id) +
+              '<div>' +
+              (parent && !lab ? '↳ ' : '') +
+              names[id] +
+              '<em>' +
+              (reason || 'Изучить') +
+              ' · ' +
+              price +
+              ' скрапа</em></div>',
+            'data-tech="' + id + '" title="' + notes[id] + '"',
+            !!reason || count(b.slots, 'scrap') < price,
+          )
+        }
+      } else if (obj.kind === 'cache')
+        side +=
+          '<p>12 скрапа · ' +
+          names[obj.sample] +
+          '</p>' +
+          btn('take', 'Забрать содержимое')
+      else if (obj.kind === 'pack')
         side +=
           obj.loot.map((s) => names[s.id] + ' ×' + s.qty).join(' · ') +
           btn('take', 'Забрать всё')
@@ -245,28 +446,7 @@ export function panel(socket, controls, get, notice) {
             '',
             !obj.output,
           )
-      side += btn('items', 'К рецептам')
-    } else {
-      side =
-        '<h3>Создание</h3>' +
-        Object.entries(recipes)
-          .map(([id, cost]) => {
-            const req = Object.entries(cost)
-            return btn(
-              'craft',
-              icon(id) +
-                '<div>' +
-                names[id] +
-                '<em>' +
-                req
-                  .map(([k, n]) => names[k] + ' ' + count(b.slots, k) + '/' + n)
-                  .join(' · ') +
-                '</em></div>',
-              'data-id="' + id + '"',
-              req.some(([k, n]) => count(b.slots, k) < n),
-            )
-          })
-          .join('')
+      side += btn('items', 'К инвентарю')
     }
     const use =
       s &&
@@ -276,32 +456,65 @@ export function panel(socket, controls, get, notice) {
           ? selected >= 24
             ? 'Снять'
             : 'Надеть'
-          : ['meal', 'berry', 'bandage'].includes(s.id)
+          : ['meal', 'berry', 'bandage', 'med'].includes(s.id)
             ? 'Использовать'
             : '')
-    ui.innerHTML =
-      '<article><div class="top"><h2>Снаряжение</h2>' +
-      btn('close', 'Закрыть ×') +
-      '</div><div class="cols"><div><h3>Одежда</h3><div class="gear"><div class="grid">' +
-      cells(b, 24, 27) +
-      '</div><div>Тепло +' +
-      g.warm +
-      '<br>Защита ' +
-      g.guard +
-      '%<br>Радиация −' +
-      g.rad +
-      '%</div></div><h3>Рюкзак</h3><div class="grid">' +
-      cells(b, 6, 24, selected) +
-      '</div><h3>Пояс</h3><div class="grid">' +
-      cells(b, 0, 6, selected) +
-      '</div><div class="desc">' +
-      (s ? names[s.id] + ' ×' + s.qty : 'Перетащи предмет или выбери его') +
-      (use ? btn(wear[s.id] ? 'equip' : 'use', use) : '') +
-      '</div><em>ПКМ — разделить · Shift + перетаскивание — половина · Shift + клик — перенести</em>' +
-      btn('giveUp', 'Возродиться с потерей вещей', 'class="danger"') +
-      '</div><div class="side">' +
-      side +
-      '</div></div></article>'
+    const chosen = s || b.slots[p.slot]
+    if (!obj) {
+      side =
+        '<h3>Предмет</h3>' +
+        (chosen
+          ? '<div class="detail">' +
+            icon(chosen.id) +
+            '</div><h2>' +
+            names[chosen.id] +
+            '</h2><p>' +
+            (notes[chosen.id] ||
+              (builds.includes(chosen.id)
+                ? 'Установи на свободном месте перед собой.'
+                : wear[chosen.id]
+                  ? 'Перетащи на персонажа или надень через Shift + клик.'
+                  : 'В стопке ' + chosen.qty)) +
+            '</p>'
+          : 'Выбери предмет')
+      side +=
+        '<em>Перетащи для переноса<br>ПКМ — разделить стопку<br>Shift + клик — быстрый перенос<br>Shift + перенос — половина</em>'
+    }
+    const gear = b.slots.slice(24).map((v) => v?.id)
+    const doll =
+      '<svg class="doll" viewBox="0 0 160 228"><ellipse cx="80" cy="213" rx="60" ry="9" fill="#071c27"/><g stroke-linecap="round" fill="none" stroke-width="26"><path d="M61 133 55 201 M99 133 105 201" stroke="' +
+      (gear[2] ? '#32ac98' : '#344e68') +
+      '"/><path d="M45 87 27 143 M115 87 133 143" stroke="#f8aa68"/></g><rect x="41" y="69" width="78" height="84" rx="25" fill="' +
+      (gear[1] === 'armor' ? '#71869b' : gear[1] ? '#218c84' : '#ff8845') +
+      '"/><rect x="48" y="16" width="64" height="60" rx="27" fill="#ffbf83"/><rect x="48" y="36" width="64" height="22" rx="10" fill="#102c40"/><path d="M58 42h19l-7 9H55Z" fill="#50889c"/><path d="M45 135h70" stroke="#173548" stroke-width="12"/><rect x="71" y="128" width="18" height="14" rx="3" fill="#f2bc64"/>' +
+      (gear[0] ? '<path d="M43 32Q46 1 80 1T117 32Z" fill="#47cbac"/>' : '') +
+      '</svg>'
+    show(
+      '<div class="loadout"><div class="suit"><h3>Персонаж</h3>' +
+        doll +
+        '<div class="grid">' +
+        cells(b, 24, 27, selected) +
+        '</div><em>Тепло +' +
+        g.warm +
+        ' · Защита ' +
+        g.guard +
+        '%<br>Радиация −' +
+        g.rad +
+        '%</em></div><div><h3>Рюкзак · ' +
+        b.slots.slice(6, 24).filter(Boolean).length +
+        ' / 18</h3><div class="grid">' +
+        cells(b, 6, 24, selected) +
+        '</div><h3>Пояс</h3><div class="grid">' +
+        cells(b, 0, 6, selected ?? p.slot) +
+        '</div><div class="desc">' +
+        (s ? names[s.id] + ' ×' + s.qty : '') +
+        (use ? btn(wear[s.id] ? 'equip' : 'use', use) : '') +
+        '</div>' +
+        btn('giveUp', 'Возродиться с потерей вещей', 'class="danger"') +
+        '</div><div class="side">' +
+        side +
+        '</div></div>',
+    )
   }
   const index = (e) => Number(e.target.closest('[data-i]')?.dataset.i)
   ui.ondragstart = (e) => {
@@ -340,7 +553,8 @@ export function panel(socket, controls, get, notice) {
     if (!d) return
     const op = d.op
     if (op === 'close') return close()
-    if (op === 'items') return open()
+    if (['items', 'craft', 'map'].includes(op) && !d.id) return open(op)
+    if (op === 'learn') return send('learn', { id: mode, tech: d.tech })
     if (op === 'equip')
       return send('move', {
         i: selected,
@@ -365,6 +579,7 @@ export function panel(socket, controls, get, notice) {
   })
   socket.on('object', (o) => {
     objects.set(o.id, o)
+    if (mode === o.id && o.until) return open()
     render()
   })
   socket.on('plant', (o) =>
@@ -383,6 +598,7 @@ export function panel(socket, controls, get, notice) {
     interact,
     render,
     objects,
+    mode: () => mode,
     active: () => !!mode,
     reset() {
       mode = ''

@@ -1,4 +1,4 @@
-import { wear, recipes, max, count } from '../client/items.js'
+import { wear, recipes, max, count, restriction } from '../client/items.js'
 export function add(slots, id, qty) {
   const old = slots
     .slice(0, 24)
@@ -23,14 +23,22 @@ export function consume(slots, id, qty) {
   return true
 }
 export function profile(old = {}) {
-  if (old.slots) return old
+  if (old.slots) {
+    old.known ??= []
+    return old
+  }
   const slots = Array(27).fill(null)
   add(slots, 'tool', 1)
   for (const id of ['wood', 'stone']) if (old[id]) add(slots, id, old[id])
-  return { slots, hp: 100, food: 100, water: 100, dead: false }
+  return { slots, known: [], hp: 100, food: 100, water: 100, dead: false }
 }
-export function craft(b, id) {
-  if (!Object.hasOwn(recipes, id)) return false
+export function craft(b, id, level = 0) {
+  if (
+    typeof id !== 'string' ||
+    !Object.hasOwn(recipes, id) ||
+    restriction(b, id, level)
+  )
+    return false
   const copy = structuredClone(b.slots)
   for (const [item, n] of Object.entries(recipes[id]))
     if (!consume(copy, item, n)) return false

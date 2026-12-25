@@ -33,10 +33,19 @@ export const recipes = {
   armor: { metal: 4, cloth: 6 },
 }
 names.armor = 'Бронежилет'
-export const wear = { cap: 24, coat: 25, armor: 25, pants: 26 }
+export const wear = {
+  cap: 24,
+  helmet: 24,
+  parka: 25,
+  coat: 25,
+  armor: 25,
+  pants: 26,
+}
 export const builds = ['fire', 'kiln', 'bed']
 export const max = (id) =>
-  wear[id] || ['tool', 'plan', 'hammer'].includes(id) || builds.includes(id)
+  wear[id] ||
+  ['tool', 'plan', 'hammer', 'axe', 'pick', 'drill'].includes(id) ||
+  builds.includes(id)
     ? 1
     : 999
 export function count(slots, id) {
@@ -49,13 +58,71 @@ export function protection(slots) {
     .map((s) => s.id)
   return {
     warm: gear.reduce(
-      (a, id) => a + { coat: 42, cap: 24, pants: 29, armor: 12 }[id],
+      (a, id) =>
+        a +
+        { coat: 42, helmet: 16, parka: 78, cap: 24, pants: 29, armor: 12 }[id],
       0,
     ),
-    guard: gear.length * 8 + (gear.includes('armor') ? 32 : 0),
+    guard:
+      gear.length * 8 +
+      (gear.includes('helmet') ? 15 : 0) +
+      (gear.includes('armor') ? 32 : 0),
     rad: gear.length * 10 + (gear.includes('armor') ? 20 : 0),
   }
 }
 export function distance(a, b) {
   return Math.hypot(a.x - b.x, a.z - b.z)
+}
+
+export const stations = { bench1: 1, bench2: 2, bench3: 3, lab: 0 }
+Object.assign(names, {
+  bench1: 'Верстак I',
+  bench2: 'Верстак II',
+  bench3: 'Верстак III',
+  lab: 'Стол исследований',
+  scrap: 'Скрап',
+  cache: 'Контейнер',
+  axe: 'Топор',
+  pick: 'Кирка',
+  med: 'Аптечка',
+  helmet: 'Шлем',
+  parka: 'Парка',
+  drill: 'Бур',
+})
+builds.push(...Object.keys(stations))
+Object.assign(recipes, {
+  bench1: { wood: 12, stone: 6, scrap: 8 },
+  bench2: { wood: 15, metal: 6, scrap: 20 },
+  bench3: { metal: 12, hq: 2, scrap: 35 },
+  lab: { wood: 10, metal: 3, scrap: 8 },
+  axe: { wood: 4, stone: 4 },
+  pick: { wood: 5, stone: 5 },
+  med: { cloth: 6, berry: 4 },
+  helmet: { metal: 4, cloth: 3 },
+  parka: { cloth: 12, metal: 2 },
+  drill: { metal: 10, hq: 2 },
+})
+export const tech = {
+  axe: [1, 6],
+  pick: [1, 6],
+  med: [2, 12, 'axe'],
+  helmet: [2, 12, 'pick'],
+  parka: [3, 20, 'med'],
+  drill: [3, 20, 'helmet'],
+}
+export const tools = ['tool', 'axe', 'pick', 'drill']
+export function tier(objects, p) {
+  let level = 0
+  for (const o of objects)
+    if (stations[o.kind] && Math.hypot(p.x - o.x, p.z - o.z, p.y - o.y) <= 3)
+      level = Math.max(level, stations[o.kind])
+  return level
+}
+export function required(id) {
+  return tech[id]?.[0] ?? ({ bench2: 1, bench3: 2 }[id] || 0)
+}
+export function restriction(b, id, level) {
+  if (tech[id] && !b.known?.includes(id)) return 'Изучи чертёж'
+  if (required(id) > level) return 'Нужен верстак ' + required(id)
+  return ''
 }

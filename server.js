@@ -1,3 +1,4 @@
+import { tools } from './client/items.js'
 import { building } from './server/building.js'
 import { blocked, floorAt } from './client/structure.js'
 import { camp, prepare } from './server/camp.js'
@@ -122,7 +123,7 @@ io.on('connection', (socket) => {
   })
   socket.on('strike', () => {
     const now = Date.now()
-    if (now < next || bag.dead || bag.slots[p.slot]?.id !== 'tool') return
+    if (now < next || bag.dead || !tools.includes(bag.slots[p.slot]?.id)) return
     next = now + 380
     p.swing++
     const hit = target(world.nodes, p)
@@ -134,6 +135,13 @@ io.on('connection', (socket) => {
     const preview = { ...hit.n }
     const combo = { ...state }
     const reward = gather({ ...hit, n: preview }, combo, now)
+    const held = bag.slots[p.slot].id
+    if (
+      (held === 'axe' && reward.type === 'wood') ||
+      (held === 'pick' && reward.type !== 'wood')
+    )
+      reward.amount += 3
+    if (held === 'drill' && reward.type !== 'wood') reward.amount += 7
     if (!add(copy, reward.type, reward.amount))
       return socket.emit('message', 'Освободи место в рюкзаке')
     Object.assign(hit.n, preview)

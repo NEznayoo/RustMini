@@ -9,7 +9,7 @@ export function move(p, dt, keys, cam, nodes, seed, parts) {
   p.pitch = angle.x
   const ground = height(p.x, p.z, seed),
     water = ground < -1
-  p.low = !water && (keys.has('ControlLeft') || keys.has('KeyC'))
+  p.low = !water && keys.has('KeyC')
   const speed = water ? 2.7 : p.low ? 2 : keys.has('ShiftLeft') ? 7 : 4.2
   const v = new T.Vector3(
     Number(keys.has('KeyD')) - keys.has('KeyA'),
@@ -86,7 +86,7 @@ export function avatar(scene) {
     update(p, dt, init = false) {
       root.visible = !p.dead
       hat.visible = !!p.gear?.[0]
-      coat.visible = p.gear?.[1] === 'coat'
+      coat.visible = ['coat', 'parka'].includes(p.gear?.[1])
       armor.visible = p.gear?.[1] === 'armor'
       legs.forEach((m) => (m.visible = !!p.gear?.[2]))
       const dest = new T.Vector3(p.x, p.y, p.z)

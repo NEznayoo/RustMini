@@ -1,3 +1,4 @@
+import { tools } from './items.js'
 import { builder } from './building.js'
 import * as T from 'three'
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js'
@@ -104,12 +105,26 @@ function select(i) {
   draw(bag, me.slot)
 }
 addEventListener('keydown', (e) => {
-  if (!me || bag.dead) return
-  if (e.code === 'Tab' || (ui.active() && e.code === 'Escape')) {
+  if (!me || bag.dead || build.choosing()) return
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.code === 'Escape' && ui.active()) {
+    ui.close()
+    return
+  }
+  if (
+    ['Tab', 'KeyQ', 'KeyG'].includes(e.code) &&
+    (controls.isLocked || ui.active()) &&
+    !build.typing()
+  ) {
     e.preventDefault()
     if (!e.repeat) {
-      if (ui.active()) ui.close()
-      else if (controls.isLocked) ui.open()
+      const mode = { Tab: 'items', KeyQ: 'craft', KeyG: 'map' }[e.code]
+      if (ui.mode() === mode) ui.close()
+      else {
+        keys.clear()
+        socket.emit('move', me)
+        ui.open(mode)
+      }
     }
     return
   }
@@ -126,12 +141,20 @@ addEventListener('keydown', (e) => {
 })
 addEventListener('keyup', (e) => keys.delete(e.code))
 addEventListener('wheel', (e) => {
-  if (controls.isLocked) select(me.slot + Math.sign(e.deltaY))
+  if (
+    me &&
+    !ui.active() &&
+    controls.isLocked &&
+    !build.choosing() &&
+    !build.typing()
+  )
+    select(me.slot + Math.sign(e.deltaY))
 })
 addEventListener('contextmenu', (e) => {
   if (controls.isLocked) e.preventDefault()
 })
 addEventListener('mousedown', (e) => {
+  if (build.choosing()) return
   if (
     me &&
     !bag.dead &&
@@ -150,8 +173,11 @@ addEventListener('mousedown', (e) => {
     return
   if (ui.active() || bag.dead) return
   const item = bag.slots[me.slot]?.id
-  if (item !== 'tool') {
-    if (builds.includes(item) || ['berry', 'meal', 'bandage'].includes(item)) {
+  if (!tools.includes(item)) {
+    if (
+      builds.includes(item) ||
+      ['berry', 'meal', 'bandage', 'med'].includes(item)
+    ) {
       socket.emit('move', me)
       socket.emit('action', { op: 'use', i: me.slot })
     } else notice('Выбери ударный камень на поясе')
@@ -180,6 +206,7 @@ const build = builder(
   socket,
   () => ({ me, bag, nodes, seed, peers, objects: ui.objects }),
   notice,
+  controls,
 )
 const campUpdate = campScene(scene, ui.objects)
 socket.on('bag', (b) => {
@@ -196,6 +223,7 @@ socket.on('spawn', (p) => {
 })
 function offline() {
   ui.reset()
+  if (document.pointerLockElement) document.exitPointerLock()
   me = null
   controls.unlock()
   menu(false)
@@ -323,7 +351,7 @@ renderer.setAnimationLoop((now) => {
         ' · ' +
         hit.n.hp +
         '/6 · ' +
-        (bag.slots[me.slot]?.id !== 'tool'
+        (!tools.includes(bag.slots[me.slot]?.id)
           ? 'Нужен инструмент'
           : hit.precise
             ? 'В цель! ЛКМ'
@@ -346,7 +374,14 @@ renderer.setAnimationLoop((now) => {
     )
     tool.rotation.x = -swing
   }
-  hammer.visible = playing && bag.slots[me.slot]?.id === 'hammer'
+  const hand = bag.slots[me.slot]?.id
+  hammer.visible = playing && ['hammer', 'pick', 'drill', 'axe'].includes(hand)
+  hammer.rotation.x = tool.rotation.x
+  hammer.children[1].scale.set(
+    hand === 'pick' ? 1.8 : 1,
+    hand === 'axe' ? 1.6 : 1,
+    hand === 'drill' ? 2.4 : 1,
+  )
   tool.visible = playing && bag.slots[me.slot]?.id === 'tool'
   for (const p of peers) {
     if (!others.has(p.id)) {

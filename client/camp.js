@@ -1,3 +1,4 @@
+import { stations } from './items.js'
 import * as T from 'three'
 import { part } from './island.js'
 export function campScene(scene, objects) {
@@ -13,7 +14,28 @@ export function campScene(scene, objects) {
       m.scale.set(w, h, d)
       return m
     }
-    if (o.crop === 'cloth') {
+    if (o.kind === 'cache') {
+      shape(cube, 0x293f58, 0, 0.36, 0, 1.05, 0.72, 0.72)
+      shape(cube, 0xff9637, 0, 0.68, 0, 1.09, 0.18, 0.77)
+      for (const x of [-0.35, 0.35])
+        shape(cube, 0x859dae, x, 0.39, 0, 0.085, 0.8, 0.8)
+      shape(cube, 0xffdc69, 0, 0.41, 0, 0.23, 0.17, 0.76)
+    } else if (Object.hasOwn(stations, o.kind)) {
+      const n = stations[o.kind],
+        c = [0xac87fa, 0x31c89b, 0x429aff, 0xff973d][n]
+      for (const x of [-0.59, 0.59])
+        for (const z of [-0.29, 0.29])
+          shape(cube, 0x2a4357, x, 0.45, z, 0.13, 0.9, 0.13)
+      shape(cube, c, 0, 0.94, 0, 1.55, 0.14, 0.94)
+      shape(cube, 0x224055, 0, 1.33, -0.36, 1.46, 0.65, 0.1)
+      for (let j = 0; j < n; j++)
+        shape(cube, c, (j - (n - 1) / 2) * 0.24, 1.34, -0.36, 0.13, 0.42, 0.13)
+      if (n) shape(cube, 0x465577, -0.36, 1.15, 0.1, 0.35, 0.28, 0.35)
+      else {
+        shape(cube, 0xf3edcd, 0, 1.025, 0.07, 0.87, 0.04, 0.5)
+        shape(ball, c, 0, 1.33, -0.36, 0.18, 0.18, 0.11)
+      }
+    } else if (o.crop === 'cloth') {
       for (let i = 0; i < 7; i++) {
         const a = (i * 6.28) / 7
         const leaf = shape(

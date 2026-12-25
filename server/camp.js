@@ -1,3 +1,5 @@
+import { populate, learn, collect } from './research.js'
+import { tier, stations, names, restriction } from '../client/items.js'
 import { floorAt, blocked, base, inside } from '../client/structure.js'
 import { allowed } from './building.js'
 import { random, height, biome, scale } from './worldGen.js'
@@ -8,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 export function prepare(w) {
   w.parts ??= []
   w.objects ??= []
+  populate(w)
   for (const key of Object.keys(w.players))
     w.players[key] = profile(w.players[key])
   if (!w.plantsV3) {
@@ -103,6 +106,7 @@ export function camp(w, io, online, phase) {
     const b = w.players[v.key],
       p = v.p
     if (b.dead) return
+    b.death = { x: p.x, z: p.z }
     b.hp = 0
     b.dead = true
     const loot = b.slots.filter((s) => s && s.id !== 'tool')
@@ -149,7 +153,16 @@ export function camp(w, io, online, phase) {
         if (!swap(slots, i, a.to, a.half))
           return fail('Нет места или неподходящий слот')
       } else if (op === 'craft') {
-        if (!craft(b, id)) return fail('Проверь материалы и свободное место')
+        const level = tier(w.objects, p)
+        if (typeof id !== 'string') return
+        const msg = restriction(b, id, level)
+        if (msg) return fail(msg)
+        if (!craft(b, id, level))
+          return fail('Проверь материалы и свободное место')
+      } else if (op === 'learn') {
+        const msg = learn(b, o, a.tech, p)
+        if (msg) return fail(msg)
+        socket.emit('message', 'Изучено · ' + names[a.tech])
       } else if (op === 'pick') {
         const plant = w.bushes.find((t) => t.id === id)
         if (
@@ -185,27 +198,38 @@ export function camp(w, io, online, phase) {
             item,
             { x, y, z },
             key,
-            item === 'bed'
-              ? { ready: 0 }
-              : {
-                  fuel: 0,
-                  burn: 0,
-                  input: 0,
-                  output: 0,
-                  lit: false,
-                  progress: 0,
-                },
+            Object.hasOwn(stations, item)
+              ? {}
+              : item === 'bed'
+                ? { ready: 0 }
+                : {
+                    fuel: 0,
+                    burn: 0,
+                    input: 0,
+                    output: 0,
+                    lit: false,
+                    progress: 0,
+                  },
           )
-        } else if (['berry', 'meal', 'bandage'].includes(item)) {
+        } else if (['berry', 'meal', 'bandage', 'med'].includes(item)) {
           const food = item === 'meal' ? 35 : item === 'berry' ? 12 : 0
           b.food = Math.min(100, b.food + food)
           b.water = Math.min(100, b.water + (food ? 18 : 0))
-          b.hp = Math.min(100, b.hp + (food ? food * 0.4 : 30))
+          b.hp = Math.min(
+            100,
+            b.hp + (food ? food * 0.4 : item === 'med' ? 65 : 30),
+          )
         } else return fail('Этот материал нужен для крафта')
         if (!--slots[i].qty) slots[i] = null
       } else {
         if (!o || distance(p, o) > 3.2) return fail('Подойди ближе')
-        if (o.kind === 'bed') {
+        if (o.kind === 'cache') {
+          if (op !== 'take') return
+          const msg = collect(b, o, now)
+          if (msg) return fail(msg)
+          socket.emit('message', '+12 скрапа · ' + names[o.sample])
+        } else if (Object.hasOwn(stations, o.kind)) return
+        else if (o.kind === 'bed') {
           const friend = online.get(a.friend)
           if (op !== 'gift' || o.owner !== key || !friend || friend === v)
             return fail()
@@ -246,7 +270,13 @@ export function camp(w, io, online, phase) {
         b.until = 0
         io.emit('plant', b)
       }
-    for (const o of w.objects) if (processStation(o)) changed(o)
+    for (const o of w.objects) {
+      if (o.kind === 'cache' && o.until && now >= o.until) {
+        o.until = 0
+        changed(o)
+      }
+      if (processStation(o)) changed(o)
+    }
     for (const v of online.values()) {
       const { p, key } = v,
         b = w.players[key]
